@@ -17,8 +17,17 @@ import { usePublicTransports } from "@/hooks/useInventory";
 import { formatPrice, mediaUrl, waLink } from "@/lib/utils";
 import type { OrderContactInput, OrderPayload } from "@/types/orders";
 
+/*
+ * Responsive notes:
+ * - `min-w-0 max-w-full` on inputs/selects stops long <option> text from
+ *   stretching the grid column wider than the screen (the cause of sideways
+ *   scrolling and the blank strip on the right).
+ * - `text-base sm:text-sm` keeps inputs at 16px on phones; iOS Safari zooms
+ *   the whole page on focus for anything smaller, which looks like the page
+ *   "moving" and leaves whitespace afterwards.
+ */
 const inputClass =
-    "w-full border border-ink/15 bg-paper px-3.5 py-2.5 text-sm text-ink outline-none transition-colors focus:border-accent";
+    "block w-full min-w-0 max-w-full border border-ink/15 bg-paper px-3.5 py-2.5 text-base text-ink outline-none transition-colors focus:border-accent sm:text-sm";
 
 const labelClass =
     "mb-1.5 block font-mono text-[11px] font-bold uppercase tracking-[0.08em] text-steel";
@@ -152,8 +161,8 @@ export default function Checkout() {
 
     if (paidOrder) {
         return (
-            <div className="px-4 py-16 sm:px-6 sm:py-24">
-                <div className="mx-auto max-w-md text-center">
+            <div className="w-full max-w-full overflow-x-clip px-4 py-12 sm:px-6 sm:py-24">
+                <div className="mx-auto w-full max-w-md text-center">
                     <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-green text-white">
                         <FaCheckCircle size={30} />
                     </div>
@@ -171,7 +180,7 @@ export default function Checkout() {
                         Your order number is:
                     </p>
 
-                    <div className="mt-3 mb-8 font-mono text-xl font-bold tracking-wide text-accent-dark">
+                    <div className="mt-3 mb-8 break-all font-mono text-xl font-bold tracking-wide text-accent-dark">
                         {paidOrder.order_number}
                     </div>
 
@@ -196,8 +205,8 @@ export default function Checkout() {
             paymentStatus === "timeout" || paymentStatus === "failed";
 
         return (
-            <div className="px-4 py-16 sm:px-6 sm:py-24">
-                <div className="mx-auto max-w-md text-center">
+            <div className="w-full max-w-full overflow-x-clip px-4 py-12 sm:px-6 sm:py-24">
+                <div className="mx-auto w-full max-w-md text-center">
                     <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-accent text-ink">
                         <FaMobileAlt size={26} />
                     </div>
@@ -206,9 +215,9 @@ export default function Checkout() {
                         Complete Your Payment
                     </h1>
 
-                    <p className="mt-2 text-sm text-steel">
+                    <p className="mt-2 break-words text-sm text-steel">
                         Order{" "}
-                        <span className="font-mono font-bold text-ink">
+                        <span className="break-all font-mono font-bold text-ink">
                             {pendingOrder.order_number}
                         </span>{" "}
                         — pay{" "}
@@ -237,7 +246,7 @@ export default function Checkout() {
                                 to finish paying.
                             </p>
                             <div
-                                className="mx-auto mt-5 h-1.5 w-40 overflow-hidden rounded-full bg-ink/10"
+                                className="mx-auto mt-5 h-1.5 w-40 max-w-full overflow-hidden rounded-full bg-ink/10"
                                 role="status"
                                 aria-label="Waiting for payment confirmation"
                             >
@@ -304,7 +313,7 @@ export default function Checkout() {
 
     if (items.length === 0) {
         return (
-            <div className="px-4 py-20 text-center sm:px-6">
+            <div className="w-full max-w-full overflow-x-clip px-4 py-16 text-center sm:px-6 sm:py-20">
                 <div className="mx-auto max-w-[1240px]">
                     <FaBoxOpen size={28} className="mx-auto mb-4 text-steel" />
 
@@ -332,9 +341,9 @@ export default function Checkout() {
     /* ------------------------------------------------------------------ */
 
     return (
-        <div className="px-4 py-10 sm:px-6 sm:py-14">
-            <div className="mx-auto max-w-[1240px]">
-                <div className="mb-8">
+        <div className="w-full max-w-full overflow-x-clip px-4 py-8 sm:px-6 sm:py-14">
+            <div className="mx-auto w-full max-w-[1240px]">
+                <div className="mb-6 sm:mb-8">
                     <div className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-accent-dark">
                         Checkout
                     </div>
@@ -345,18 +354,18 @@ export default function Checkout() {
 
                 <form
                     onSubmit={handleSubmit}
-                    className="grid gap-10 lg:grid-cols-[1.3fr_1fr] lg:gap-12"
+                    className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:gap-12"
                 >
                     {/* Form fields */}
-                    <div>
+                    <div className="min-w-0">
                         {orderError && (
-                            <div className="mb-5 border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-[13px] font-semibold text-red-700">
+                            <div className="mb-5 break-words border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-[13px] font-semibold text-red-700">
                                 {orderError}
                             </div>
                         )}
 
-                        <div className="mb-4 grid gap-4 sm:grid-cols-2">
-                            <div>
+                        <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <div className="min-w-0">
                                 <label className={labelClass}>
                                     First Name
                                 </label>
@@ -369,7 +378,7 @@ export default function Checkout() {
                                 />
                             </div>
 
-                            <div>
+                            <div className="min-w-0">
                                 <label className={labelClass}>
                                     Last Name
                                 </label>
@@ -383,8 +392,8 @@ export default function Checkout() {
                             </div>
                         </div>
 
-                        <div className="mb-4 grid gap-4 sm:grid-cols-2">
-                            <div>
+                        <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <div className="min-w-0">
                                 <label className={labelClass}>
                                     Phone Number
                                 </label>
@@ -398,7 +407,7 @@ export default function Checkout() {
                                 />
                             </div>
 
-                            <div>
+                            <div className="min-w-0">
                                 <label className={labelClass}>
                                     Email Address{" "}
                                     <span className="normal-case text-steel-light">
@@ -415,8 +424,8 @@ export default function Checkout() {
                             </div>
                         </div>
 
-                        <div className="mb-4 grid gap-4 sm:grid-cols-2">
-                            <div>
+                        <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <div className="min-w-0">
                                 <label className={labelClass}>Town</label>
                                 <input
                                     required
@@ -427,13 +436,11 @@ export default function Checkout() {
                                 />
                             </div>
 
-                            <div>
-                                <label className={labelClass}>
-                                    County
-                                </label>
+                            <div className="min-w-0">
+                                <label className={labelClass}>County</label>
                                 <select
                                     required
-                                    className={inputClass}
+                                    className={`${inputClass} truncate`}
                                     value={form.town}
                                     onChange={(e) =>
                                         setForm((f) => ({
@@ -450,7 +457,7 @@ export default function Checkout() {
                                     </option>
                                     {transports.map((t) => (
                                         <option key={t.id} value={t.city}>
-                                            {t.city} {formatPrice(t.amount)}
+                                            {t.city} - {formatPrice(t.amount)}
                                         </option>
                                     ))}
                                 </select>
@@ -495,7 +502,7 @@ export default function Checkout() {
                             </label>
                             <textarea
                                 rows={3}
-                                className={inputClass}
+                                className={`${inputClass} resize-y`}
                                 placeholder="Any special instructions"
                                 value={form.notes}
                                 onChange={update("notes")}
@@ -504,7 +511,7 @@ export default function Checkout() {
                     </div>
 
                     {/* Order summary */}
-                    <div className="h-fit border border-ink/10 bg-paper p-6">
+                    <div className="h-fit min-w-0 border border-ink/10 bg-paper p-4 sm:p-6">
                         <h3 className="mb-4 text-[15px] font-black text-ink">
                             Order Summary
                         </h3>
@@ -546,7 +553,7 @@ export default function Checkout() {
                                                 {item.quantity}
                                             </p>
                                             {opts && (
-                                                <p className="text-[11px] text-steel">
+                                                <p className="truncate text-[11px] text-steel">
                                                     {opts}
                                                 </p>
                                             )}
@@ -562,28 +569,28 @@ export default function Checkout() {
                             })}
                         </ul>
 
-                        <div className="mt-4 flex justify-between text-[13px] text-steel">
+                        <div className="mt-4 flex justify-between gap-3 text-[13px] text-steel">
                             <span>Subtotal</span>
                             <span className="font-mono">
                                 {formatPrice(subtotal)}
                             </span>
                         </div>
 
-                        <div className="mt-1.5 flex justify-between text-[13px] text-steel">
-                            <span>
+                        <div className="mt-1.5 flex justify-between gap-3 text-[13px] text-steel">
+                            <span className="min-w-0 truncate">
                                 Delivery
                                 {selectedTransport
                                     ? ` (${selectedTransport.city})`
                                     : ""}
                             </span>
-                            <span className="font-mono">
+                            <span className="flex-shrink-0 font-mono">
                                 {selectedTransport
                                     ? formatPrice(deliveryFee)
-                                    : "Select a town"}
+                                    : "Select a county"}
                             </span>
                         </div>
 
-                        <div className="mt-3 flex justify-between border-t border-ink/10 pt-3 text-[16px] font-black text-ink">
+                        <div className="mt-3 flex justify-between gap-3 border-t border-ink/10 pt-3 text-[16px] font-black text-ink">
                             <span>Total</span>
                             <span className="font-mono">
                                 {formatPrice(orderTotal)}
@@ -601,7 +608,7 @@ export default function Checkout() {
                         </button>
 
                         <p className="mt-3 text-center text-[11px] text-steel">
-                            Guest checkout  no account needed.
+                            Guest checkout - no account needed.
                         </p>
                     </div>
                 </form>
