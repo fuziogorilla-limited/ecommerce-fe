@@ -372,7 +372,7 @@ export default function Checkout() {
                                 <input
                                     required
                                     className={inputClass}
-                                    placeholder="Jane"
+                                    placeholder="John"
                                     value={form.firstName}
                                     onChange={update("firstName")}
                                 />
@@ -385,7 +385,7 @@ export default function Checkout() {
                                 <input
                                     required
                                     className={inputClass}
-                                    placeholder="Wanjiru"
+                                    placeholder="Doe"
                                     value={form.lastName}
                                     onChange={update("lastName")}
                                 />
@@ -417,7 +417,7 @@ export default function Checkout() {
                                 <input
                                     type="email"
                                     className={inputClass}
-                                    placeholder="jane@example.com"
+                                    placeholder="john@example.com"
                                     value={form.email}
                                     onChange={update("email")}
                                 />
@@ -430,7 +430,7 @@ export default function Checkout() {
                                 <input
                                     required
                                     className={inputClass}
-                                    placeholder="CBD"
+                                    placeholder="Westlands"
                                     value={form.county}
                                     onChange={update("county")}
                                 />
