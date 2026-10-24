@@ -7,7 +7,7 @@ import { FaTimes, FaWhatsapp, FaShoppingBag } from "react-icons/fa";
 import { useCart, type CartItem } from "@/context/CartContext";
 import { formatPrice, mediaUrl, waLink } from "@/lib/utils";
 
-function buildWhatsappMessage(items: CartItem[], total: number): string {
+function buildWhatsappMessage(items: CartItem[], subtotal: number): string {
     let msg =
         "Hello Fuzio Gorilla,\n\nI would like to place an order.\n\nProducts:\n";
 
@@ -21,9 +21,9 @@ function buildWhatsappMessage(items: CartItem[], total: number): string {
         } x${item.quantity} — ${formatPrice(item.price * item.quantity)}\n`;
     });
 
-    msg += `\nTotal:\n${formatPrice(
-        total
-    )}\n\nPlease confirm my order and delivery details.`;
+    msg += `\nSubtotal:\n${formatPrice(
+        subtotal
+    )}\n\nPlease confirm my order, the delivery cost and my delivery details.`;
 
     return msg;
 }
@@ -34,8 +34,6 @@ export default function CartDrawer() {
         isOpen,
         closeCart,
         subtotal,
-        deliveryFee,
-        total,
         incrementQuantity,
         decrementQuantity,
         removeItem,
@@ -180,26 +178,17 @@ export default function CartDrawer() {
                 {/* Footer */}
                 {items.length > 0 && (
                     <div className="flex-shrink-0 border-t border-ink/10 px-5 py-5">
-                        <div className="mb-1.5 flex justify-between text-[13px] text-steel">
+                        <div className="mb-1.5 flex justify-between text-[15px] font-black text-ink">
                             <span>Subtotal</span>
                             <span className="font-mono">
                                 {formatPrice(subtotal)}
                             </span>
                         </div>
 
-                        <div className="mb-3 flex justify-between text-[13px] text-steel">
-                            <span>Delivery</span>
-                            <span className="font-mono">
-                                {formatPrice(deliveryFee)}
-                            </span>
-                        </div>
-
-                        <div className="mb-4 flex justify-between border-t border-ink/10 pt-3 text-[15px] font-black text-ink">
-                            <span>Total</span>
-                            <span className="font-mono">
-                                {formatPrice(total)}
-                            </span>
-                        </div>
+                        <p className="mb-4 text-[11px] text-steel">
+                            Delivery is calculated at checkout based on your
+                            town.
+                        </p>
 
                         <Link
                             href="/checkout"
@@ -211,7 +200,7 @@ export default function CartDrawer() {
 
                         <a
                             href={waLink(
-                                buildWhatsappMessage(items, total)
+                                buildWhatsappMessage(items, subtotal)
                             )}
                             target="_blank"
                             rel="noopener noreferrer"

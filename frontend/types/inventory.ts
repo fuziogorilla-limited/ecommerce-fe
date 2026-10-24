@@ -1,5 +1,12 @@
 export type ID = number;
 
+
+export interface TransportPayload {
+    id: ID;
+    city: string;
+    amount: number;
+}
+export type TransportCreateInput = Omit<TransportPayload, "id">;
 // Category
 
 export interface CategoryPayload {

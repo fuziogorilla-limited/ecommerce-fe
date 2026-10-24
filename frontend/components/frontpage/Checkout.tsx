@@ -13,6 +13,7 @@ import {
 import { useCart } from "@/context/CartContext";
 import { usePlaceOrder } from "@/hooks/useOrders";
 import { usePayment } from "@/hooks/usePayment";
+import { usePublicTransports } from "@/hooks/useInventory";
 import { formatPrice, mediaUrl, waLink } from "@/lib/utils";
 import type { OrderContactInput, OrderPayload } from "@/types/orders";
 
@@ -28,6 +29,7 @@ type FormState = {
     phone: string;
     email: string;
     county: string;
+    /** Must match a Transport.city configured by the admin. */
     town: string;
     address: string;
     notes: string;
@@ -53,7 +55,7 @@ function buildWhatsappSupportMessage(order: OrderPayload): string {
 }
 
 export default function Checkout() {
-    const { items, subtotal, deliveryFee, total, clearCart } = useCart();
+    const { items, subtotal, clearCart } = useCart();
 
     const {
         placeOrder,
@@ -68,12 +70,27 @@ export default function Checkout() {
         submitting: paying,
     } = usePayment();
 
+    // Delivery locations + fees managed by the admin.
+    const {
+        transports,
+        loading: loadingTransports,
+        error: transportError,
+    } = usePublicTransports();
+
     const [form, setForm] = useState<FormState>(emptyForm);
     const [pendingOrder, setPendingOrder] = useState<OrderPayload | null>(
         null
     );
     const [paidOrder, setPaidOrder] = useState<OrderPayload | null>(null);
     const [mpesaPhone, setMpesaPhone] = useState("");
+
+    // Delivery fee is derived from the selected town. The backend recomputes
+    // it from the Transport table when the order is created, so this is only
+    // a preview for the customer.
+    const selectedTransport =
+        transports.find((t) => t.city === form.town) ?? null;
+    const deliveryFee = selectedTransport?.amount ?? 0;
+    const orderTotal = subtotal + deliveryFee;
 
     const update = (field: keyof FormState) => (
         e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
@@ -82,13 +99,15 @@ export default function Checkout() {
     const handleSubmit = async (e: FormEvent) => {
         e.preventDefault();
 
+        if (!selectedTransport) return;
+
         const contact: OrderContactInput = {
             first_name: form.firstName,
             last_name: form.lastName,
             phone_number: form.phone,
             email: form.email || undefined,
             county: form.county,
-            town: form.town,
+            town: selectedTransport.city,
             address: form.address,
             additional_information: form.notes || undefined,
         };
@@ -398,11 +417,11 @@ export default function Checkout() {
 
                         <div className="mb-4 grid gap-4 sm:grid-cols-2">
                             <div>
-                                <label className={labelClass}>County</label>
+                                <label className={labelClass}>Town</label>
                                 <input
                                     required
                                     className={inputClass}
-                                    placeholder="Nairobi"
+                                    placeholder="CBD"
                                     value={form.county}
                                     onChange={update("county")}
                                 />
@@ -410,15 +429,47 @@ export default function Checkout() {
 
                             <div>
                                 <label className={labelClass}>
-                                    Town / City
+                                    County
                                 </label>
-                                <input
+                                <select
                                     required
                                     className={inputClass}
-                                    placeholder="Industrial Area"
                                     value={form.town}
-                                    onChange={update("town")}
-                                />
+                                    onChange={(e) =>
+                                        setForm((f) => ({
+                                            ...f,
+                                            town: e.target.value,
+                                        }))
+                                    }
+                                    disabled={loadingTransports}
+                                >
+                                    <option value="">
+                                        {loadingTransports
+                                            ? "Loading locations..."
+                                            : "Select delivery location"}
+                                    </option>
+                                    {transports.map((t) => (
+                                        <option key={t.id} value={t.city}>
+                                            {t.city} {formatPrice(t.amount)}
+                                        </option>
+                                    ))}
+                                </select>
+
+                                {transportError && (
+                                    <p className="mt-1 text-[11px] font-semibold text-red-700">
+                                        {transportError}
+                                    </p>
+                                )}
+
+                                {!loadingTransports &&
+                                    !transportError &&
+                                    transports.length === 0 && (
+                                        <p className="mt-1 text-[11px] text-steel">
+                                            No delivery locations are
+                                            available right now. Please contact
+                                            us to place your order.
+                                        </p>
+                                    )}
                             </div>
                         </div>
 
@@ -519,22 +570,29 @@ export default function Checkout() {
                         </div>
 
                         <div className="mt-1.5 flex justify-between text-[13px] text-steel">
-                            <span>Delivery</span>
+                            <span>
+                                Delivery
+                                {selectedTransport
+                                    ? ` (${selectedTransport.city})`
+                                    : ""}
+                            </span>
                             <span className="font-mono">
-                                {formatPrice(deliveryFee)}
+                                {selectedTransport
+                                    ? formatPrice(deliveryFee)
+                                    : "Select a town"}
                             </span>
                         </div>
 
                         <div className="mt-3 flex justify-between border-t border-ink/10 pt-3 text-[16px] font-black text-ink">
                             <span>Total</span>
                             <span className="font-mono">
-                                {formatPrice(total)}
+                                {formatPrice(orderTotal)}
                             </span>
                         </div>
 
                         <button
                             type="submit"
-                            disabled={placingOrder}
+                            disabled={placingOrder || !selectedTransport}
                             className="mt-5 w-full bg-ink px-6 py-3 text-[13px] font-bold uppercase tracking-wide text-paper transition-colors hover:bg-accent hover:text-ink disabled:cursor-not-allowed disabled:opacity-60"
                         >
                             {placingOrder
@@ -543,7 +601,7 @@ export default function Checkout() {
                         </button>
 
                         <p className="mt-3 text-center text-[11px] text-steel">
-                            Guest checkout — no account needed.
+                            Guest checkout  no account needed.
                         </p>
                     </div>
                 </form>

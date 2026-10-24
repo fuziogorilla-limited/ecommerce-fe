@@ -2,18 +2,31 @@
 
 import { useState, type FormEvent } from "react";
 import Image from "next/image";
-import { FaPlus, FaPen, FaTrash, FaTimes, FaTags } from "react-icons/fa";
+import {
+    FaPlus,
+    FaPen,
+    FaTrash,
+    FaTimes,
+    FaTags,
+    FaTruck,
+} from "react-icons/fa";
 
-import { useCategories, useColors, useSizes } from "@/hooks/useInventory";
-import { mediaUrl } from "@/lib/utils";
+import {
+    useCategories,
+    useColors,
+    useSizes,
+    useTransports,
+} from "@/hooks/useInventory";
+import { formatPrice, mediaUrl } from "@/lib/utils";
 import type {
-    ID,
     CategoryPayload,
     CategoryCreateInput,
     ColorPayload,
     ColorCreateInput,
     SizePayload,
     SizeCreateInput,
+    TransportPayload,
+    TransportCreateInput,
 } from "@/types/inventory";
 
 /* -------------------------------------------------------------------------- */
@@ -87,12 +100,13 @@ function extractErrorMessage(err: unknown, fallback: string): string {
     return fallback;
 }
 
-type Tab = "categories" | "colors" | "sizes";
+type Tab = "categories" | "colors" | "sizes" | "delivery";
 
 const TABS: { key: Tab; label: string }[] = [
     { key: "categories", label: "Categories" },
     { key: "colors", label: "Colors" },
     { key: "sizes", label: "Sizes" },
+    { key: "delivery", label: "Delivery" },
 ];
 
 /* -------------------------------------------------------------------------- */
@@ -272,6 +286,104 @@ function NameForm({
                     className="bg-accent px-5 py-2.5 text-[13px] font-bold uppercase tracking-wide text-ink transition-colors hover:bg-accent-dark disabled:opacity-60"
                 >
                     {saving ? "Saving..." : `Save ${label}`}
+                </button>
+            </div>
+        </form>
+    );
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Transport (delivery location) form                                        */
+/* -------------------------------------------------------------------------- */
+
+function TransportForm({
+    initialCity,
+    initialAmount,
+    onCancel,
+    onSubmit,
+}: {
+    initialCity: string;
+    initialAmount: string;
+    onCancel: () => void;
+    onSubmit: (input: TransportCreateInput) => Promise<void>;
+}) {
+    const [city, setCity] = useState(initialCity);
+    const [amount, setAmount] = useState(initialAmount);
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
+    const handleSubmit = async (e: FormEvent) => {
+        e.preventDefault();
+        setError(null);
+
+        const parsedAmount = Number(amount);
+
+        if (!Number.isInteger(parsedAmount) || parsedAmount < 0) {
+            setError("Delivery fee must be a whole number of 0 or more.");
+            return;
+        }
+
+        setSaving(true);
+
+        try {
+            await onSubmit({
+                city: city.trim(),
+                amount: parsedAmount,
+            });
+        } catch (err) {
+            setError(
+                extractErrorMessage(err, "Failed to save delivery location")
+            );
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    return (
+        <form onSubmit={handleSubmit}>
+            <ErrorBanner message={error} />
+
+            <div className="mb-4">
+                <label className={labelClass}>Town / City</label>
+                <input
+                    required
+                    autoFocus
+                    className={inputClass}
+                    placeholder="e.g. Kiambu"
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                />
+            </div>
+
+            <div className="mb-6">
+                <label className={labelClass}>Delivery Fee (KSh)</label>
+                <input
+                    required
+                    type="number"
+                    min={0}
+                    step={1}
+                    className={inputClass}
+                    placeholder="e.g. 300"
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                />
+            </div>
+
+            <div className="flex justify-end gap-3">
+                <button
+                    type="button"
+                    onClick={onCancel}
+                    className="border-2 border-ink/15 px-5 py-2.5 text-[13px] font-bold uppercase tracking-wide text-ink transition-colors hover:border-ink"
+                >
+                    Cancel
+                </button>
+
+                <button
+                    type="submit"
+                    disabled={saving}
+                    className="bg-accent px-5 py-2.5 text-[13px] font-bold uppercase tracking-wide text-ink transition-colors hover:bg-accent-dark disabled:opacity-60"
+                >
+                    {saving ? "Saving..." : "Save Location"}
                 </button>
             </div>
         </form>
@@ -685,6 +797,146 @@ function SizesPanel() {
 }
 
 /* -------------------------------------------------------------------------- */
+/*  Delivery (transport) panel                                                */
+/* -------------------------------------------------------------------------- */
+
+function DeliveryPanel() {
+    const {
+        transports,
+        loading,
+        error,
+        createTransport,
+        updateTransport,
+        deleteTransport,
+    } = useTransports();
+
+    const [modal, setModal] = useState<{
+        mode: "create" | "edit";
+        transport?: TransportPayload;
+    } | null>(null);
+
+    const handleSubmit = async (input: TransportCreateInput) => {
+        if (modal?.mode === "edit" && modal.transport) {
+            await updateTransport(modal.transport.id, input);
+        } else {
+            await createTransport(input);
+        }
+        setModal(null);
+    };
+
+    const handleDelete = async (transport: TransportPayload) => {
+        if (
+            !window.confirm(
+                `Delete delivery location "${transport.city}"? Existing orders keep the fee they were charged.`
+            )
+        )
+            return;
+
+        try {
+            await deleteTransport(transport.id);
+        } catch {
+            window.alert("Failed to delete delivery location.");
+        }
+    };
+
+    return (
+        <div>
+            <div className="mb-4 flex justify-end">
+                <button
+                    type="button"
+                    onClick={() => setModal({ mode: "create" })}
+                    className="inline-flex items-center gap-2 bg-accent px-5 py-2.5 text-[13px] font-bold uppercase tracking-wide text-ink transition-colors hover:bg-accent-dark"
+                >
+                    <FaPlus size={11} />
+                    Add Location
+                </button>
+            </div>
+
+            <ErrorBanner message={error} />
+
+            <div className="border border-ink/10 bg-paper">
+                {loading && (
+                    <div className="p-6 text-sm text-steel">
+                        Loading delivery locations...
+                    </div>
+                )}
+
+                {!loading && transports.length === 0 && (
+                    <div className="flex flex-col items-center gap-2 p-10 text-center text-steel">
+                        <FaTruck size={22} />
+                        <p className="text-sm">
+                            No delivery locations yet. Customers can&apos;t
+                            check out until you add at least one.
+                        </p>
+                    </div>
+                )}
+
+                {transports.map((transport) => (
+                    <div
+                        key={transport.id}
+                        className="flex items-center justify-between gap-4 border-b border-ink/10 px-4 py-3 last:border-b-0"
+                    >
+                        <div className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-bold text-ink">
+                                {transport.city}
+                            </span>
+                        </div>
+
+                        <span className="flex-shrink-0 font-mono text-[13px] font-bold text-ink">
+                            {formatPrice(transport.amount)}
+                        </span>
+
+                        <div className="flex flex-shrink-0 items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    setModal({ mode: "edit", transport })
+                                }
+                                className="border border-ink/15 p-2 text-steel transition-colors hover:border-ink hover:text-ink"
+                                aria-label="Edit delivery location"
+                            >
+                                <FaPen size={12} />
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => handleDelete(transport)}
+                                className="border border-ink/15 p-2 text-steel transition-colors hover:border-red-500 hover:text-red-600"
+                                aria-label="Delete delivery location"
+                            >
+                                <FaTrash size={12} />
+                            </button>
+                        </div>
+                    </div>
+                ))}
+            </div>
+
+            {modal && (
+                <Modal
+                    title={
+                        modal.mode === "edit"
+                            ? "Edit Delivery Location"
+                            : "Add Delivery Location"
+                    }
+                    onClose={() => setModal(null)}
+                >
+                    <TransportForm
+                        initialCity={modal.transport?.city ?? ""}
+                        initialAmount={
+                            modal.transport
+                                ? String(modal.transport.amount)
+                                : ""
+                        }
+                        onCancel={() => setModal(null)}
+                        onSubmit={handleSubmit}
+                    />
+                </Modal>
+            )}
+        </div>
+    );
+}
+
+/* -------------------------------------------------------------------------- */
 /*  Main component                                                            */
 /* -------------------------------------------------------------------------- */
 
@@ -700,12 +952,12 @@ export default function Category() {
                         Inventory
                     </div>
                     <h1 className="mt-1 text-2xl font-black tracking-tight text-ink">
-                        Categories, Colors &amp; Sizes
+                        Categories, Colors, Sizes &amp; Delivery
                     </h1>
                 </div>
 
                 {/* Tabs */}
-                <div className="mb-6 flex gap-1 border-b border-ink/10">
+                <div className="mb-6 flex gap-1 overflow-x-auto border-b border-ink/10">
                     {TABS.map((t) => (
                         <button
                             key={t.key}
@@ -725,6 +977,7 @@ export default function Category() {
                 {tab === "categories" && <CategoriesPanel />}
                 {tab === "colors" && <ColorsPanel />}
                 {tab === "sizes" && <SizesPanel />}
+                {tab === "delivery" && <DeliveryPanel />}
             </div>
         </div>
     );

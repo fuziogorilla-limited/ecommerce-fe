@@ -10,6 +10,9 @@ const routes = {
     },
 
     inventory: {
+        transports: "/api/inventory/transport/",
+        transport: (id: number) => `/api/inventory/transport/${id}/`,
+        guestTransports: "/api/inventory/guest/transport/",
         // Admin - Categories
         categories: "/api/inventory/category/",
         category: (id: number) => `/api/inventory/category/${id}/`,

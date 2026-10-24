@@ -10,7 +10,6 @@ import {
     type ReactNode,
 } from "react";
 
-import { DELIVERY_FEE } from "@/constants/shared";
 import type { ID } from "@/types/inventory";
 
 const STORAGE_KEY = "fuzio_cart_v1";
@@ -38,13 +37,16 @@ export type AddToCartInput = Omit<CartItem, "quantity"> & {
     quantity?: number;
 };
 
+/**
+ * Delivery fee is intentionally NOT part of the cart anymore. It depends on
+ * the town the customer picks at checkout (managed by admin via Transport),
+ * so the cart only knows about the items subtotal.
+ */
 interface CartContextValue {
     items: CartItem[];
     isOpen: boolean;
     itemCount: number;
     subtotal: number;
-    deliveryFee: number;
-    total: number;
     openCart: () => void;
     closeCart: () => void;
     toggleCart: () => void;
@@ -181,16 +183,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
         [items]
     );
 
-    const deliveryFee = items.length > 0 ? DELIVERY_FEE : 0;
-    const total = subtotal + deliveryFee;
-
     const value: CartContextValue = {
         items,
         isOpen,
         itemCount,
         subtotal,
-        deliveryFee,
-        total,
         openCart,
         closeCart,
         toggleCart,

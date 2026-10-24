@@ -19,6 +19,8 @@ import type {
     ProductVariantCreateInput,
     GuestProduct,
     GuestProductVariant,
+    TransportCreateInput,
+    TransportPayload
 } from "@/types/inventory";
 
 /* -------------------------------------------------------------------------- */
@@ -71,7 +73,92 @@ function getErrorMessage(err: unknown, fallback: string): string {
 
     return fallback;
 }
+// add to the type import: TransportPayload, TransportCreateInput
 
+export function useTransports() {
+    const [transports, setTransports] = useState<TransportPayload[]>([]);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
+    const fetchTransports = useCallback(async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            setTransports(
+                await apiFetch<TransportPayload[]>(routes.inventory.transports)
+            );
+        } catch (err) {
+            setError(getErrorMessage(err, "Failed to load delivery locations"));
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    const createTransport = useCallback(async (input: TransportCreateInput) => {
+        const res = await apiFetch<ApiMessageResponse<TransportPayload>>(
+            routes.inventory.transports,
+            { method: "POST", body: input }
+        );
+        setTransports((prev) =>
+            [...prev, res.data].sort((a, b) => a.city.localeCompare(b.city))
+        );
+        return res.data;
+    }, []);
+
+    const updateTransport = useCallback(
+        async (id: ID, input: Partial<TransportCreateInput>) => {
+            const res = await apiFetch<ApiMessageResponse<TransportPayload>>(
+                routes.inventory.transport(id),
+                { method: "PATCH", body: input }
+            );
+            setTransports((prev) => prev.map((t) => (t.id === id ? res.data : t)));
+            return res.data;
+        },
+        []
+    );
+
+    const deleteTransport = useCallback(async (id: ID) => {
+        await apiFetch<ApiDeleteResponse>(routes.inventory.transport(id), {
+            method: "DELETE",
+        });
+        setTransports((prev) => prev.filter((t) => t.id !== id));
+    }, []);
+
+    useEffect(() => {
+        fetchTransports();
+    }, [fetchTransports]);
+
+    return { transports, loading, error, fetchTransports, createTransport, updateTransport, deleteTransport };
+}
+
+export function usePublicTransports() {
+    const [transports, setTransports] = useState<TransportPayload[]>([]);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
+    const fetchTransports = useCallback(async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            setTransports(
+                await apiFetch<TransportPayload[]>(
+                    routes.inventory.guestTransports,
+                    { skipAuth: true }
+                )
+            );
+        } catch (err) {
+            setError(getErrorMessage(err, "Failed to load delivery locations"));
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        fetchTransports();
+    }, [fetchTransports]);
+
+    return { transports, loading, error, fetchTransports };
+}
 /* -------------------------------------------------------------------------- */
 /*  Categories                                                                */
 /* -------------------------------------------------------------------------- */
