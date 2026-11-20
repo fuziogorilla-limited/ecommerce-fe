@@ -1,24 +1,16 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  allowedDevOrigins: [
-    "127.0.0.1",
-    "localhost",
-  ],
-
-  images: {
-    remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "fuzio-3y0x.onrender.com",
-        pathname: "/**",
+  /* config options here */
+  cacheComponents: true,
+  partialPrefetching: true,
+  turbopack: {
+    rules: {
+      "*.css": {
+        loaders: ["@tailwindcss/turbopack"],
+        as: "*.css",
       },
-      {
-        protocol: "https",
-        hostname: "api.fuziogorilla.co.ke",
-        pathname: "/media/**",
-      },
-    ],
+    },
   },
 };
 
