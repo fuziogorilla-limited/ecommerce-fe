@@ -1,26 +1,209 @@
+/* app/globals.css
+   Central design system for Fuzio Gorilla (Tailwind CSS v4).
+   Brand: Primary = White | Secondary = Dark Green #0D2818 | Tertiary = Yellow
+   Use the utility classes below (btn, heading-*, section, ...) instead of
+   repeating long Tailwind strings in components. */
+
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* ------------------------------------------------------------------ */
+/* 1. Design tokens -> generates utilities like bg-secondary, text-tertiary */
+/* ------------------------------------------------------------------ */
+@theme {
+  /* Primary (white) */
+  --color-primary: #ffffff;
+  --color-primary-muted: #f5f8f6;
+  /* off-white section background */
+
+  /* Secondary (dark green) */
+  --color-secondary: #0d2818;
+  --color-secondary-light: #153b25;
+  /* hover on dark */
+  --color-secondary-soft: #e7eee9;
+  /* tint for chips / icon bgs */
+
+  /* Tertiary (yellow) */
+  --color-tertiary: #f5c518;
+  --color-tertiary-dark: #d9aa07;
+  /* hover */
+  --color-tertiary-soft: #fff6cc;
+
+  /* Neutrals */
+  --color-ink: #0d2818;
+  --color-muted: #5b6b61;
+  --color-line: #dde5df;
+
+  /* Fonts: wire these to next/font variables in app/layout.tsx
+     (e.g. Inter -> --font-inter, a display face -> --font-display). */
+  --font-sans: var(--font-inter, ui-sans-serif), system-ui, -apple-system,
+    "Segoe UI", Roboto, sans-serif;
+  --font-heading: var(--font-display, var(--font-inter, ui-sans-serif)),
+    system-ui, sans-serif;
+
+  --radius-card: 0.75rem;
+  --shadow-card: 0 1px 2px rgb(13 40 24 / 0.05), 0 8px 24px rgb(13 40 24 / 0.05);
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+/* ------------------------------------------------------------------ */
+/* 2. Base                                                             */
+/* ------------------------------------------------------------------ */
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+  body {
+    @apply bg-primary text-secondary font-sans text-sm antialiased;
+  }
+
+  ::selection {
+    @apply bg-tertiary text-secondary;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-tertiary;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* Base button. Must be an @utility so other classes can @apply it. */
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-xs font-medium uppercase tracking-[0.12em] transition-colors duration-200 disabled:pointer-events-none disabled:opacity-50;
+}
+
+/* ------------------------------------------------------------------ */
+/* 3. Layout                                                           */
+/* ------------------------------------------------------------------ */
+@layer components {
+  .container-page {
+    @apply mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8;
+  }
+
+  /* Vertical rhythm for page sections */
+  .section {
+    @apply py-10 sm:py-14 lg:py-16;
+  }
+
+  .section-muted {
+    @apply bg-primary-muted;
+  }
+
+  /* Dark green section: text flips to white automatically */
+  .section-dark {
+    @apply bg-secondary text-primary;
+  }
+
+  .section-dark .text-body,
+  .section-dark .text-lead {
+    @apply text-primary/70;
+  }
+
+  /* -------------------------------------------------------------- */
+  /* 4. Typography (small, light, refined)                           */
+  /* -------------------------------------------------------------- */
+  .eyebrow {
+    @apply text-[10px] font-medium uppercase tracking-[0.28em] text-muted;
+  }
+
+  .section-dark .eyebrow {
+    @apply text-tertiary;
+  }
+
+  .heading-display {
+    @apply font-heading text-2xl font-normal leading-[1.15] tracking-tight sm:text-3xl lg:text-4xl;
+  }
+
+  .heading-1 {
+    @apply font-heading text-xl font-normal leading-tight tracking-tight sm:text-2xl lg:text-3xl;
+  }
+
+  .heading-2 {
+    @apply font-heading text-lg font-normal leading-tight tracking-tight sm:text-xl lg:text-2xl;
+  }
+
+  .heading-3 {
+    @apply font-heading text-sm font-medium leading-snug sm:text-base;
+  }
+
+  .text-lead {
+    @apply text-[13px] leading-relaxed text-muted sm:text-sm;
+  }
+
+  .text-body {
+    @apply text-[13px] leading-relaxed text-muted;
+  }
+
+  .text-small {
+    @apply text-[11px] text-muted;
+  }
+
+  /* Yellow highlight for a word inside a heading */
+  .text-highlight {
+    @apply text-tertiary;
+  }
+
+  /* -------------------------------------------------------------- */
+  /* 5. Buttons                                                      */
+  /* -------------------------------------------------------------- */
+  /* .btn is declared as an @utility above so the variants below can
+     @apply it (Tailwind v4 can't @apply a plain class). */
+
+  /* Main CTA: yellow */
+  .btn-primary {
+    @apply btn bg-tertiary text-secondary hover:bg-tertiary-dark;
+  }
+
+  /* Dark green solid (use on white backgrounds) */
+  .btn-secondary {
+    @apply btn bg-secondary text-primary hover:bg-secondary-light;
+  }
+
+  /* Outline on white backgrounds */
+  .btn-outline {
+    @apply btn border border-secondary/20 text-secondary hover:border-secondary hover:bg-secondary-soft;
+  }
+
+  /* Outline on dark backgrounds */
+  .btn-outline-light {
+    @apply btn border border-primary/30 text-primary hover:border-primary hover:bg-primary/10;
+  }
+
+  .btn-sm {
+    @apply px-4 py-2 text-[10px];
+  }
+
+  /* -------------------------------------------------------------- */
+  /* 6. Surfaces & small UI                                          */
+  /* -------------------------------------------------------------- */
+  .card {
+    @apply rounded-(--radius-card) border border-line bg-primary;
+  }
+
+  .card-hover {
+    @apply transition duration-200 hover:-translate-y-0.5 hover:shadow-(--shadow-card);
+  }
+
+  .chip {
+    @apply inline-flex items-center rounded-full border border-line bg-primary px-3 py-1.5 text-xs font-medium text-secondary;
+  }
+
+  .icon-box {
+    @apply flex size-9 items-center justify-center rounded-lg bg-tertiary text-xs text-secondary;
+  }
+
+  .skeleton {
+    @apply animate-pulse rounded-(--radius-card) bg-secondary-soft;
+  }
+
+  .link-arrow {
+    @apply inline-flex items-center gap-1 text-xs font-medium uppercase tracking-[0.12em] text-secondary hover:underline;
+  }
+
+  /* Forms */
+  .label {
+    @apply mb-1.5 block text-[11px] font-medium uppercase tracking-[0.12em] text-secondary;
+  }
+
+  .input {
+    @apply w-full rounded-lg border border-line bg-primary px-3.5 py-2.5 text-[13px] text-secondary placeholder:text-muted/60 focus:border-secondary focus:outline-none focus:ring-2 focus:ring-tertiary;
+  }
 }
