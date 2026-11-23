@@ -113,6 +113,7 @@ export interface Product extends Timestamps {
   name: string;
   image: UUID | ProductImage | null; // depends on how the serializer nests it
   description: string;
+  category?: UUID | Category | null;
   is_active: boolean;
   feature: boolean;
 }
@@ -120,6 +121,8 @@ export type ProductPayload = {
   name: string;
   description: string;
   image?: UUID | null;
+  brand?: UUID | null;
+  category?: UUID | Category | null;
   is_active?: boolean;
   feature?: boolean;
 };
@@ -238,4 +241,17 @@ export interface ProductCard extends Product {
   image_url: string | null;
   min_price: number | null; // lowest active variant selling price
   variants: ProductVariant[];
+}
+
+// types/products.ts — two small edits
+
+// 1) In `interface Product`, add the brand relation:
+export interface Product extends Timestamps {
+  id: UUID;
+  name: string;
+  image: UUID | ProductImage | null;
+  brand?: UUID | Brand | null; // <-- NEW (the filter depends on the API returning this)
+  description: string;
+  is_active: boolean;
+  feature: boolean;
 }

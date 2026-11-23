@@ -163,6 +163,13 @@ export const authApi = {
 
   admins: crud<User, UserPayload>(API_ROUTES.AUTH.ADMIN, API_ROUTES.AUTH.ADMIN_DETAIL),
   suppliers: crud<Supplier, SupplierPayload>(API_ROUTES.AUTH.SUPPLIER, API_ROUTES.AUTH.SUPPLIER_DETAIL),
+  
+  forgotPassword: (email: string) =>
+    api.post<ApiMessage>(API_ROUTES.AUTH.FORGOT_PASSWORD, { email }),
+  verifyOtp: (email: string, otp: string) =>
+    api.post<ApiMessage>(API_ROUTES.AUTH.VERIFY_OTP, { email, otp }),
+  resetPassword: (email: string, otp: string, password: string) =>
+    api.post<ApiMessage>(API_ROUTES.AUTH.RESET_PASSWORD, { email, otp, new_password: password }),
 };
 
 /* ------------------------------ Guest ------------------------------ */

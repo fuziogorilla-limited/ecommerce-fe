@@ -15,7 +15,12 @@ const AUTH = {
 
   SUPPLIER: `${API_BASE_URL}/auth/supplier/`,
   SUPPLIER_DETAIL: (id: string) => `${API_BASE_URL}/auth/supplier/${id}/`,
+  
+  FORGOT_PASSWORD: `${API_BASE_URL}/auth/forgot-password/`,
+  VERIFY_OTP: `${API_BASE_URL}/auth/verify-otp/`,
+  RESET_PASSWORD: `${API_BASE_URL}/auth/reset-password/`,
 };
+
 
 // Guest endpoints
 const GUEST = {

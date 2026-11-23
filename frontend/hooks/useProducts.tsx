@@ -1,10 +1,11 @@
 "use client";
 
 // hooks/useProducts.tsx
-// Every data hook for the storefront lives here.
+// Every data hook for the storefront and the admin auth flow lives here.
 
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ApiError, guestApi } from "@/lib/api";
+import { ApiError, authApi, guestApi } from "@/lib/api";
 import { SITE, mediaUrl } from "@/lib/site";
 import type {
   Brand, CartItem, CartItemPayload, Category, City, Info, InquiryPayload,
@@ -251,4 +252,274 @@ export function useContactInfo() {
       hours: formatHours(info?.working_hrs),
     };
   }, [info, loading]);
+}
+/* ============================ Admin authentication ======================== */
+
+export const ADMIN_LOGIN = "/admin";
+export const ADMIN_HOME = "/admin/dashboard/home";
+export const OTP_LENGTH = 6;
+const RESEND_SECONDS = 60;
+const MIN_PASSWORD = 8;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export type AuthView = "login" | "email" | "otp" | "reset";
+
+/** Sign-in + forgot-password (email -> OTP -> new password) flow. */
+export function useAdminAuth() {
+  const router = useRouter();
+  const [view, setView] = useState<AuthView>("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [otp, setOtp] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [info, setInfo] = useState("");
+  const [cooldown, setCooldown] = useState(0);
+
+  // already signed in -> straight to the dashboard
+  useEffect(() => {
+    if (authApi.isLoggedIn()) router.replace(ADMIN_HOME);
+  }, [router]);
+
+  // resend countdown
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
+
+  const go = useCallback((v: AuthView, note = "") => {
+    setView(v);
+    setError("");
+    setInfo(note);
+  }, []);
+
+  /** Shared busy / error handling for every API step. */
+  const run = useCallback(async (fn: () => Promise<void>) => {
+    setBusy(true);
+    setError("");
+    setInfo("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  const emailOk = useCallback(() => {
+    if (!EMAIL_RE.test(email.trim())) {
+      setError("Enter a valid email address.");
+      return false;
+    }
+    return true;
+  }, [email]);
+
+  const signIn = useCallback(
+    (e?: React.FormEvent) => {
+      e?.preventDefault();
+      if (!emailOk()) return;
+      if (!password) return setError("Enter your password.");
+      return run(async () => {
+        await authApi.login({ email: email.trim(), password });
+        router.replace(ADMIN_HOME);
+      });
+    },
+    [email, emailOk, password, router, run]
+  );
+
+  const sendOtp = useCallback(
+    (e?: React.FormEvent) => {
+      e?.preventDefault();
+      if (!emailOk()) return;
+      return run(async () => {
+        await authApi.forgotPassword(email.trim());
+        setOtp("");
+        setCooldown(RESEND_SECONDS);
+        go("otp", `We sent a ${OTP_LENGTH}-digit code to ${email.trim()}.`);
+      });
+    },
+    [email, emailOk, go, run]
+  );
+
+  const verifyOtp = useCallback(
+    (e?: React.FormEvent) => {
+      e?.preventDefault();
+      if (otp.length !== OTP_LENGTH) return setError(`Enter the ${OTP_LENGTH}-digit code.`);
+      return run(async () => {
+        await authApi.verifyOtp(email.trim(), otp);
+        go("reset");
+      });
+    },
+    [email, go, otp, run]
+  );
+
+  const resetPassword = useCallback(
+    (e?: React.FormEvent) => {
+      e?.preventDefault();
+      if (newPassword.length < MIN_PASSWORD) return setError(`Password must be at least ${MIN_PASSWORD} characters.`);
+      if (newPassword !== confirmPassword) return setError("Passwords do not match.");
+      return run(async () => {
+        await authApi.resetPassword(email.trim(), otp, newPassword);
+        setPassword("");
+        setNewPassword("");
+        setConfirmPassword("");
+        setOtp("");
+        go("login", "Password updated. Sign in with your new password.");
+      });
+    },
+    [confirmPassword, email, go, newPassword, otp, run]
+  );
+
+  return {
+    view, go, busy, error, info, cooldown,
+    email, setEmail, password, setPassword,
+    otp, setOtp, newPassword, setNewPassword, confirmPassword, setConfirmPassword,
+    signIn, sendOtp, verifyOtp, resetPassword,
+  };
+}
+
+/** Use once in the dashboard shell: sends signed-out visitors to the login page. */
+export function useAdminGuard() {
+  const router = useRouter();
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    if (!authApi.isLoggedIn()) router.replace(ADMIN_LOGIN);
+    else setReady(true);
+  }, [router]);
+
+  const logout = useCallback(() => {
+    authApi.logout();
+    router.replace(ADMIN_LOGIN);
+  }, [router]);
+
+  return { ready, logout };
+}
+
+
+
+// hooks/useProducts.tsx  — ADDITIONS
+//
+// 1) Replace the existing next/navigation import at the top of the file with:
+//
+//      import { usePathname, useRouter, useSearchParams } from "next/navigation";
+//
+// 2) Paste everything below into useProducts.tsx, right after useFeaturedProducts().
+
+/* ------------------------ Brand filter / catalogue ------------------ */
+
+export const ALL_BRANDS = "all";
+
+/** A product's brand can come back as a UUID or as a nested object. */
+function brandIdOf(p: Product): string | null {
+  if (!p.brand) return null;
+  return typeof p.brand === "string" ? p.brand : p.brand.id;
+}
+
+/**
+ * Product listing with a brand filter.
+ * The selected brand lives in the URL (?brand=<id>) so a filtered view can be
+ * shared or bookmarked, and the back button works.
+ * Must be rendered under a <Suspense> boundary (useSearchParams).
+ */
+export function useCatalogue() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  const { products: all, loading, error, refetch } = useProducts();
+  const { brands, loading: brandsLoading } = useBrands();
+
+  // Only offer brands that actually have products, with a count for each.
+  const brandOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    all.forEach((p) => {
+      const id = brandIdOf(p);
+      if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
+    });
+    return brands
+      .filter((b) => counts.has(b.id))
+      .map((b) => ({ ...b, count: counts.get(b.id) ?? 0 }));
+  }, [all, brands]);
+
+  // Ignore a stale/unknown ?brand= once brands have loaded.
+  const requested = searchParams.get("brand") ?? ALL_BRANDS;
+  const selectedBrand =
+    brandsLoading || brandOptions.some((b) => b.id === requested) ? requested : ALL_BRANDS;
+
+  const products = useMemo(
+    () => (selectedBrand === ALL_BRANDS ? all : all.filter((p) => brandIdOf(p) === selectedBrand)),
+    [all, selectedBrand]
+  );
+
+  const setBrand = useCallback(
+    (id: string) => {
+      const params = new URLSearchParams(searchParams.toString());
+      if (id === ALL_BRANDS) params.delete("brand");
+      else params.set("brand", id);
+      const qs = params.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [pathname, router, searchParams]
+  );
+
+  const brandName = useCallback(
+    (p: Product) => {
+      if (p.brand && typeof p.brand === "object") return p.brand.name;
+      const id = brandIdOf(p);
+      return brands.find((b) => b.id === id)?.name ?? null;
+    },
+    [brands]
+  );
+
+  return {
+    products,
+    total: all.length,
+    brandOptions,
+    selectedBrand,
+    setBrand,
+    brandName,
+    loading,
+    error,
+    refetch,
+  };
+}
+
+/* ------------------------- Single product + variants ---------------- */
+
+/** One product with its active variants (cheapest first). */
+export function useProduct(id: string | undefined) {
+  const { products, loading, error, refetch } = useProducts();
+  const { brands } = useBrands();
+
+  const product = useMemo(() => products.find((p) => p.id === id) ?? null, [products, id]);
+
+  const variants = useMemo(
+    () =>
+      product
+        ? [...product.variants].sort((a, b) => Number(a.selling_price) - Number(b.selling_price))
+        : [],
+    [product]
+  );
+
+  const brand = useMemo(() => {
+    if (!product?.brand) return null;
+    if (typeof product.brand === "object") return product.brand;
+    const brandId = product.brand;
+    return brands.find((b) => b.id === brandId) ?? null;
+  }, [product, brands]);
+
+  return {
+    product,
+    variants,
+    brand,
+    loading,
+    error,
+    refetch,
+    notFound: !loading && !error && !product,
+  };
 }

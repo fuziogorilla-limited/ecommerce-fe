@@ -1,5 +1,5 @@
-export default function Home() {
-    return (
-        <div>Hello Admin</div>
-    )
+import Login from "@/components/admin/Login";
+
+export default function AdminPage() {
+    return <Login />;
 }

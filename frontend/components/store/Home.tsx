@@ -1,6 +1,7 @@
 "use client";
 
 // components/store/Home.tsx
+import Image from "next/image";
 import Link from "next/link";
 import { useCategories, useFeaturedProducts } from "@/hooks/useProducts";
 import { WHATSAPP, formatKES, mediaUrl } from "@/lib/site";
@@ -80,6 +81,9 @@ function ErrorBox({ message, onRetry }: { message: string; onRetry?: () => void 
 function Hero() {
   return (
     <section className="section-dark relative overflow-hidden">
+      {/* Background image (public/hero.png) with a dark-green overlay for text contrast */}
+      <Image src="/hero.png" alt="" fill priority sizes="100vw" className="object-cover object-center" />
+      <div aria-hidden className="absolute inset-0 bg-gradient-to-r from-secondary/95 via-secondary/80 to-secondary/40" />
       <div
         aria-hidden
         className="pointer-events-none absolute -right-32 -top-32 size-[28rem] rounded-full bg-tertiary/10 blur-3xl"
