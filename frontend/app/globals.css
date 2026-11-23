@@ -207,3 +207,16 @@
     @apply w-full rounded-lg border border-line bg-primary px-3.5 py-2.5 text-[13px] text-secondary placeholder:text-muted/60 focus:border-secondary focus:outline-none focus:ring-2 focus:ring-tertiary;
   }
 }
+
+/* app/globals.css — ADD inside the existing `@layer components { ... }` block,
+   next to the other button variants (section 5). */
+
+/* Destructive action */
+.btn-danger {
+  @apply btn bg-red-700 text-primary hover:bg-red-800;
+}
+
+/* Quiet text button (table row actions) */
+.btn-ghost {
+  @apply btn text-secondary hover:bg-secondary-soft;
+}

@@ -210,6 +210,7 @@ export type InquiryPayload = {
   company?: string;
   enquiry_type: string;
   message: string;
+  is_active?: boolean;
 };
 
 /* ------------------------------ Guest ------------------------------ */
@@ -255,3 +256,4 @@ export interface Product extends Timestamps {
   is_active: boolean;
   feature: boolean;
 }
+

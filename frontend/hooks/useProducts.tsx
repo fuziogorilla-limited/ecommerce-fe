@@ -523,3 +523,198 @@ export function useProduct(id: string | undefined) {
     notFound: !loading && !error && !product,
   };
 }
+
+
+
+// hooks/useProducts.tsx — ADDITIONS FOR THE ADMIN AREA
+//
+// 1) Add `ApiMessage` to the type import at the top of the file:
+//      import type { ApiMessage, Brand, CartItem, ... } from "@/types/products";
+//    (only needed if you keep the AdminCrudApi types below; they use `unknown`, so it is optional)
+//
+// 2) Paste everything below at the END of useProducts.tsx
+//    (it reuses ApiError, errorMessage, authApi, useFetch, EMAIL_RE, OTP_LENGTH,
+//     MIN_PASSWORD, RESEND_SECONDS, ADMIN_LOGIN already defined in that file).
+
+/* ============================ Admin CRUD ============================ */
+
+/** Turns DRF validation errors ({ name: ["already exists"] }) into one readable line. */
+function adminErrorMessage(e: unknown): string {
+  if (e instanceof ApiError) {
+    const parts: string[] = [];
+    if (e.body) {
+      for (const [key, value] of Object.entries(e.body)) {
+        if (key === "message" || key === "detail") continue;
+        const text = Array.isArray(value) ? value.join(" ") : typeof value === "string" ? value : JSON.stringify(value);
+        parts.push(`${key.replace(/_/g, " ")}: ${text}`);
+      }
+    }
+    if (parts.length) return parts.join(" · ");
+    if (e.status === 403) return "You don't have permission to do that.";
+    if (e.status >= 500) return "The server couldn't complete that request. If this item is in use elsewhere, remove it from there first.";
+  }
+  return errorMessage(e);
+}
+
+export interface AdminCrudApi<T, P> {
+  list: (signal?: AbortSignal) => Promise<T[]>;
+  create: (data: P) => Promise<unknown>;
+  update: (id: string, data: Partial<P>) => Promise<unknown>;
+  remove: (id: string) => Promise<unknown>;
+}
+
+export interface AdminCrud<T, P> {
+  items: T[];
+  loading: boolean; // true only for the first load (not while refreshing after a save)
+  error: string | null;
+  busy: boolean;
+  actionError: string | null;
+  clearActionError: () => void;
+  refetch: () => void;
+  create: (payload: P) => Promise<boolean>;
+  update: (id: string, payload: Partial<P>) => Promise<boolean>;
+  remove: (id: string) => Promise<boolean>;
+}
+
+/**
+ * List + create/update/delete for any admin resource.
+ * Pass one of the `inventoryApi.*` objects (stable reference).
+ * Every successful change reloads the list so the table never drifts from the server.
+ */
+export function useAdminCrud<T, P>(api: AdminCrudApi<T, P>): AdminCrud<T, P> {
+  const router = useRouter();
+  const { data, loading, error, refetch } = useFetch<T[]>(api.list);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const mutate = useCallback(
+    async (fn: () => Promise<unknown>) => {
+      setBusy(true);
+      setActionError(null);
+      try {
+        await fn();
+        refetch();
+        return true;
+      } catch (e) {
+        // token expired -> api.ts already cleared it; send the admin back to sign in
+        if (e instanceof ApiError && e.status === 401) router.replace(ADMIN_LOGIN);
+        setActionError(adminErrorMessage(e));
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [refetch, router]
+  );
+
+  const clearActionError = useCallback(() => setActionError(null), []);
+  const create = useCallback((p: P) => mutate(() => api.create(p)), [api, mutate]);
+  const update = useCallback((id: string, p: Partial<P>) => mutate(() => api.update(id, p)), [api, mutate]);
+  const remove = useCallback((id: string) => mutate(() => api.remove(id)), [api, mutate]);
+
+  return {
+    items: data ?? [],
+    loading: loading && !data,
+    error,
+    busy,
+    actionError,
+    clearActionError,
+    refetch,
+    create,
+    update,
+    remove,
+  };
+}
+
+/* ====================== Change password (signed in) ================== */
+// There is no "change password" endpoint that takes the current password, so this
+// reuses the existing OTP flow: email -> 6-digit code -> new password.
+// (Don't use useAdminAuth here: it redirects signed-in users to the dashboard.)
+
+export type PasswordStep = "email" | "otp" | "reset" | "done";
+
+export function useChangePassword() {
+  const [step, setStep] = useState<PasswordStep>("email");
+  const [email, setEmail] = useState("");
+  const [otp, setOtp] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [cooldown, setCooldown] = useState(0);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
+
+  const run = useCallback(async (fn: () => Promise<void>) => {
+    setBusy(true);
+    setError("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(adminErrorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  const sendCode = useCallback(
+    (e?: React.FormEvent) => {
+      e?.preventDefault();
+      if (!EMAIL_RE.test(email.trim())) return setError("Enter a valid email address.");
+      return run(async () => {
+        await authApi.forgotPassword(email.trim());
+        setOtp("");
+        setCooldown(RESEND_SECONDS);
+        setStep("otp");
+      });
+    },
+    [email, run]
+  );
+
+  const verifyCode = useCallback(
+    (e?: React.FormEvent) => {
+      e?.preventDefault();
+      if (otp.length !== OTP_LENGTH) return setError(`Enter the ${OTP_LENGTH}-digit code.`);
+      return run(async () => {
+        await authApi.verifyOtp(email.trim(), otp);
+        setStep("reset");
+      });
+    },
+    [email, otp, run]
+  );
+
+  const savePassword = useCallback(
+    (e?: React.FormEvent) => {
+      e?.preventDefault();
+      if (newPassword.length < MIN_PASSWORD) return setError(`Password must be at least ${MIN_PASSWORD} characters.`);
+      if (newPassword !== confirmPassword) return setError("Passwords do not match.");
+      return run(async () => {
+        await authApi.resetPassword(email.trim(), otp, newPassword);
+        setNewPassword("");
+        setConfirmPassword("");
+        setOtp("");
+        setStep("done");
+      });
+    },
+    [confirmPassword, email, newPassword, otp, run]
+  );
+
+  const restart = useCallback(() => {
+    setStep("email");
+    setError("");
+    setOtp("");
+    setNewPassword("");
+    setConfirmPassword("");
+  }, []);
+
+  return {
+    step, busy, error, cooldown,
+    email, setEmail, otp, setOtp,
+    newPassword, setNewPassword, confirmPassword, setConfirmPassword,
+    sendCode, verifyCode, savePassword, restart,
+  };
+}

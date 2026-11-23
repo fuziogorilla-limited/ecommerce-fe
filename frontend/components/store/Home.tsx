@@ -3,18 +3,26 @@
 // components/store/Home.tsx
 import Image from "next/image";
 import Link from "next/link";
-import { useCategories, useFeaturedProducts } from "@/hooks/useProducts";
-import { WHATSAPP, formatKES, mediaUrl } from "@/lib/site";
+import { useState } from "react";
+import { useCategories, useContactInfo, useFeaturedProducts } from "@/hooks/useProducts";
+import { formatKES, mediaUrl } from "@/lib/site";
 import type { Category, ProductCard } from "@/types/products";
+
+type Contact = ReturnType<typeof useContactInfo>;
 
 /* ------------------------------ Content ----------------------------- */
 
-const HERO_POINTS = ["Supply", "Installation", "Project Support", "Delivery across Kenya"];
+const CAPABILITIES = [
+  { icon: "supply", title: "Supply", text: "Equipment, materials and consumables from established suppliers." },
+  { icon: "install", title: "Installation", text: "Setup for applicable equipment and systems." },
+  { icon: "support", title: "Project support", text: "Product selection, technical help and coordination." },
+  { icon: "delivery", title: "Delivery across Kenya", text: "From a single item to a full project." },
+] as const;
 
-const STEPS = [
-  { n: "01", title: "Supply", text: "Equipment, materials and consumables from established suppliers." },
-  { n: "02", title: "Install", text: "Setup and implementation for applicable equipment and systems." },
-  { n: "03", title: "Support", text: "Product selection, technical help and project coordination." },
+const PROCESS = [
+  { title: "Tell us what you need", text: "Share the product, quantity or specification, and where it's going." },
+  { title: "We confirm the right fit", text: "We check suitability and specifications, then send you a quote." },
+  { title: "Delivered and installed", text: "Delivery across Kenya, with installation for applicable equipment." },
 ];
 
 const WHY = [
@@ -43,20 +51,65 @@ const INDUSTRIES = [
 // eslint-disable-next-line @next/next/no-img-element
 const Img = (props: React.ImgHTMLAttributes<HTMLImageElement>) => <img loading="lazy" alt="" {...props} />;
 
+function Icon({ name }: { name: (typeof CAPABILITIES)[number]["icon"] }) {
+  const paths: Record<string, React.ReactNode> = {
+    supply: (
+      <>
+        <path d="M21 8 12 3 3 8v8l9 5 9-5z" />
+        <path d="m3 8 9 5 9-5" />
+        <path d="M12 13v8" />
+      </>
+    ),
+    install: (
+      <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+    ),
+    support: (
+      <>
+        <rect x="8" y="2" width="8" height="4" rx="1" />
+        <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+        <path d="m9 14 2 2 4-4" />
+      </>
+    ),
+    delivery: (
+      <>
+        <path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2" />
+        <path d="M15 18H9" />
+        <path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14" />
+        <circle cx="17" cy="18" r="2" />
+        <circle cx="7" cy="18" r="2" />
+      </>
+    ),
+  };
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+      className="size-5"
+    >
+      {paths[name]}
+    </svg>
+  );
+}
+
 function SectionHeader({
-  eyebrow,
   title,
+  description,
   action,
 }: {
-  eyebrow: string;
   title: string;
+  description?: string;
   action?: React.ReactNode;
 }) {
   return (
-    <div className="mb-8 flex flex-col gap-4 sm:mb-12 sm:flex-row sm:items-end sm:justify-between">
-      <div className="space-y-3">
-        <p className="eyebrow">{eyebrow}</p>
+    <div className="mb-8 flex flex-col gap-4 sm:mb-10 sm:flex-row sm:items-end sm:justify-between">
+      <div className="max-w-xl space-y-2">
         <h2 className="heading-1">{title}</h2>
+        {description && <p className="text-body">{description}</p>}
       </div>
       {action}
     </div>
@@ -78,45 +131,123 @@ function ErrorBox({ message, onRetry }: { message: string; onRetry?: () => void 
 
 /* ------------------------------- Hero ------------------------------- */
 
-function Hero() {
+/** The memorable moment: describe the requirement, send it on WhatsApp with the message ready. */
+function QuoteCard({ categories, contact }: { categories: Category[]; contact: Contact }) {
+  const [need, setNeed] = useState("");
+  const picks = categories.slice(0, 5);
+
+  function addPick(name: string) {
+    setNeed((n) => {
+      if (n.toLowerCase().includes(name.toLowerCase())) return n;
+      return n.trim() ? `${n.trim()}, ${name}` : name;
+    });
+  }
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const text = need.trim();
+    const message = text
+      ? `Hello Fuzio Gorilla, I'd like a quote for: ${text}`
+      : "Hello Fuzio Gorilla, I'd like a quote.";
+    window.open(contact.wa(message), "_blank", "noopener,noreferrer");
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-4 rounded-2xl bg-primary p-5 text-secondary shadow-(--shadow-card) sm:p-6">
+      <div className="space-y-1">
+        <h2 className="heading-2">Get a quote today</h2>
+        <p className="text-small">Tell us the product, quantity and delivery location.</p>
+      </div>
+
+      <div>
+        <label htmlFor="quote-need" className="label">
+          What do you need?
+        </label>
+        <textarea
+          id="quote-need"
+          rows={3}
+          className="input resize-none"
+          placeholder="e.g. 10 kW solar system for a warehouse in Ruiru"
+          value={need}
+          onChange={(e) => setNeed(e.target.value)}
+        />
+      </div>
+
+      {picks.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-small">Or start from a category</p>
+          <div className="flex flex-wrap gap-2">
+            {picks.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => addPick(c.name)}
+                className="chip cursor-pointer transition-colors hover:border-secondary hover:bg-secondary-soft"
+              >
+                {c.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <button type="submit" className="btn-primary w-full">
+        Send on WhatsApp
+      </button>
+      <p className="text-small text-center">Opens WhatsApp with your message ready to send.</p>
+    </form>
+  );
+}
+
+function Hero({ categories, contact }: { categories: Category[]; contact: Contact }) {
   return (
     <section className="section-dark relative overflow-hidden">
-      {/* Background image (public/hero.png) with a dark-green overlay for text contrast */}
       <Image src="/hero.png" alt="" fill priority sizes="100vw" className="object-cover object-center" />
-      <div aria-hidden className="absolute inset-0 bg-gradient-to-r from-secondary/95 via-secondary/80 to-secondary/40" />
-      <div
-        aria-hidden
-        className="pointer-events-none absolute -right-32 -top-32 size-[28rem] rounded-full bg-tertiary/10 blur-3xl"
-      />
-      <div className="container-page relative py-16 sm:py-24 lg:py-32">
-        <div className="max-w-3xl space-y-6 sm:space-y-8">
-          <p className="eyebrow">Energy • Machinery • Industrial Supplies</p>
-          <h1 className="heading-display">
-            Keep your business <span className="text-highlight">moving.</span>
+      <div aria-hidden className="absolute inset-0 bg-gradient-to-r from-secondary/95 via-secondary/85 to-secondary/60" />
+
+      <div className="container-page relative grid gap-10 py-14 sm:py-20 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:items-center lg:gap-16 lg:py-24">
+        <div className="space-y-6">
+          <h1 className="font-heading text-4xl font-normal leading-[1.08] tracking-tight sm:text-5xl lg:text-6xl">
+            Keep your business moving.
           </h1>
-          <p className="text-lead max-w-2xl">
-            Fuzio Gorilla provides the products, equipment and practical solutions businesses need to
-            operate, build and grow.
+          <p className="text-lead max-w-xl">
+            Energy, machinery and industrial supplies, with the technical help to choose the right equipment and
+            get it installed.
           </p>
           <div className="flex flex-col gap-3 sm:flex-row">
             <Link href="/products" className="btn-primary">
-              Shop Products
+              Shop products
             </Link>
-            <a href={WHATSAPP.requestQuote} target="_blank" rel="noopener noreferrer" className="btn-outline-light">
-              Request a Quote
+            <a href={contact.phoneHref} className="btn-outline-light">
+              Call {contact.phone}
             </a>
           </div>
         </div>
 
-        <ul className="mt-12 flex flex-wrap gap-x-8 gap-y-3 border-t border-primary/15 pt-6 sm:mt-16">
-          {HERO_POINTS.map((p) => (
-            <li key={p} className="flex items-center gap-2 text-sm font-medium text-primary/80 sm:text-base">
-              <span className="size-1.5 rounded-full bg-tertiary" />
-              {p}
-            </li>
-          ))}
-        </ul>
+        <QuoteCard categories={categories} contact={contact} />
       </div>
+    </section>
+  );
+}
+
+/* --------------------------- Capabilities --------------------------- */
+
+function Capabilities() {
+  return (
+    <section aria-label="What we do" className="border-b border-line">
+      <ul className="container-page grid gap-6 py-8 sm:grid-cols-2 lg:grid-cols-4 lg:gap-8">
+        {CAPABILITIES.map((c) => (
+          <li key={c.title} className="flex gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-secondary-soft text-secondary">
+              <Icon name={c.icon} />
+            </span>
+            <div className="space-y-1">
+              <h3 className="heading-3">{c.title}</h3>
+              <p className="text-body">{c.text}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -126,44 +257,57 @@ function Hero() {
 function CategoryTile({ category }: { category: Category }) {
   const src = mediaUrl(category.image);
   return (
-    <Link href="/products" className="card card-hover group overflow-hidden">
-      <div className="aspect-[4/3] overflow-hidden bg-secondary-soft">
-        {src ? (
-          <Img src={src} alt={category.name} className="size-full object-cover transition duration-300 group-hover:scale-105" />
-        ) : (
-          <div className="flex size-full items-center justify-center font-heading text-4xl font-bold text-secondary/30">
-            {category.name.charAt(0)}
-          </div>
-        )}
-      </div>
-      <div className="flex items-center justify-between gap-2 p-4">
-        <h3 className="heading-3 truncate">{category.name}</h3>
-        <span aria-hidden className="text-tertiary-dark transition group-hover:translate-x-1">→</span>
-      </div>
+    <Link
+      href={`/categories/${category.id}`}
+      className="group relative block aspect-[4/5] overflow-hidden rounded-xl bg-secondary"
+    >
+      {src ? (
+        <Img
+          src={src}
+          alt=""
+          className="absolute inset-0 size-full object-cover transition duration-500 group-hover:scale-105"
+        />
+      ) : (
+        <div className="absolute inset-0 flex items-center justify-center font-heading text-8xl font-bold text-primary/10">
+          {category.name.charAt(0)}
+        </div>
+      )}
+      <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-secondary/90 via-secondary/20 to-transparent" />
+      <h3 className="heading-3 absolute inset-x-0 bottom-0 p-4 text-primary group-hover:underline sm:p-5">
+        {category.name}
+      </h3>
     </Link>
   );
 }
 
-function Categories() {
-  const { categories, loading, error, refetch } = useCategories();
-
+function Categories({
+  categories,
+  loading,
+  error,
+  refetch,
+}: {
+  categories: Category[];
+  loading: boolean;
+  error: string | null;
+  refetch: () => void;
+}) {
   return (
     <section className="section section-muted">
       <div className="container-page">
-        <SectionHeader eyebrow="Shop by category" title="Find what your business needs." />
+        <SectionHeader title="Shop by category" description="Browse what we supply, then ask us about the specifics." />
 
         {error ? (
           <ErrorBox message={error} onRetry={refetch} />
         ) : loading ? (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 lg:gap-6">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 lg:gap-5">
             {Array.from({ length: 8 }).map((_, i) => (
-              <div key={i} className="skeleton aspect-[4/3.6]" />
+              <div key={i} className="skeleton aspect-[4/5]" />
             ))}
           </div>
         ) : categories.length === 0 ? (
           <p className="text-body">Categories will appear here soon.</p>
         ) : (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 lg:gap-6">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 lg:gap-5">
             {categories.map((c) => (
               <CategoryTile key={c.id} category={c} />
             ))}
@@ -176,42 +320,49 @@ function Categories() {
 
 /* ------------------------- Featured products ------------------------ */
 
-function ProductTile({ product }: { product: ProductCard }) {
+function ProductTile({ product, contact }: { product: ProductCard; contact: Contact }) {
+  const href = `/products/${product.id}`;
   return (
-    <article className="card card-hover flex flex-col overflow-hidden">
-      <div className="aspect-square overflow-hidden bg-secondary-soft">
+    <article className="group relative flex flex-col">
+      <div className="aspect-[4/3] overflow-hidden rounded-xl bg-secondary-soft">
         {product.image_url ? (
-          <Img src={product.image_url} alt={product.name} className="size-full object-cover" />
+          <Img
+            src={product.image_url}
+            alt=""
+            className="size-full object-cover transition duration-500 group-hover:scale-105"
+          />
         ) : (
           <div className="flex size-full items-center justify-center font-heading text-5xl font-bold text-secondary/25">
             {product.name.charAt(0)}
           </div>
         )}
       </div>
-      <div className="flex flex-1 flex-col gap-3 p-4 sm:p-5">
-        <div className="space-y-1">
-          <h3 className="heading-3 line-clamp-1">{product.name}</h3>
-          <p className="text-small line-clamp-2">{product.description}</p>
-        </div>
-        <p className="mt-auto font-semibold">
-          {product.min_price !== null ? (
-            <>
-              <span className="text-small font-normal">From </span>
-              {formatKES(product.min_price)}
-            </>
-          ) : (
-            <span className="text-small">Price on request</span>
-          )}
-        </p>
-        <div className="flex gap-2">
-          <Link href="/products" className="btn-secondary btn-sm flex-1">
-            View
+
+      <div className="mt-4 flex flex-1 flex-col gap-1">
+        <h3 className="heading-3 line-clamp-1">
+          {/* stretched link: the whole card is clickable */}
+          <Link href={href} className="after:absolute after:inset-0 hover:underline">
+            {product.name}
           </Link>
+        </h3>
+        <p className="text-small line-clamp-2">{product.description}</p>
+
+        <div className="mt-auto flex items-center justify-between gap-3 pt-3">
+          <p className="font-semibold">
+            {product.min_price !== null ? (
+              <>
+                <span className="text-small font-normal">From </span>
+                {formatKES(product.min_price)}
+              </>
+            ) : (
+              <span className="text-small">Price on request</span>
+            )}
+          </p>
           <a
-            href={WHATSAPP.product(product.name)}
+            href={contact.wa(`Hello Fuzio Gorilla, I'm interested in ${product.name}.`)}
             target="_blank"
             rel="noopener noreferrer"
-            className="btn-outline btn-sm flex-1"
+            className="btn-outline btn-sm relative z-10 shrink-0"
           >
             Enquire
           </a>
@@ -221,18 +372,18 @@ function ProductTile({ product }: { product: ProductCard }) {
   );
 }
 
-function FeaturedProducts() {
+function FeaturedProducts({ contact }: { contact: Contact }) {
   const { products, loading, error, refetch } = useFeaturedProducts();
 
   return (
     <section className="section">
       <div className="container-page">
         <SectionHeader
-          eyebrow="Featured"
-          title="Popular products, ready when you are."
+          title="Popular products"
+          description="Ready to quote and deliver."
           action={
             <Link href="/products" className="link-arrow">
-              View all products →
+              View all products
             </Link>
           }
         />
@@ -240,17 +391,21 @@ function FeaturedProducts() {
         {error ? (
           <ErrorBox message={error} onRetry={refetch} />
         ) : loading ? (
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-6">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-8 lg:grid-cols-4 lg:gap-x-6">
             {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="skeleton aspect-[3/4]" />
+              <div key={i} className="space-y-3">
+                <div className="skeleton aspect-[4/3]" />
+                <div className="skeleton h-4 w-2/3" />
+                <div className="skeleton h-4 w-1/3" />
+              </div>
             ))}
           </div>
         ) : products.length === 0 ? (
           <p className="text-body">Featured products will appear here soon.</p>
         ) : (
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-6">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-8 lg:grid-cols-4 lg:gap-x-6">
             {products.map((p) => (
-              <ProductTile key={p.id} product={p} />
+              <ProductTile key={p.id} product={p} contact={contact} />
             ))}
           </div>
         )}
@@ -259,34 +414,40 @@ function FeaturedProducts() {
   );
 }
 
-/* ------------------------ From product to solution ------------------ */
+/* ------------------------------ Process ----------------------------- */
 
-function Solution() {
+function Process({ contact }: { contact: Contact }) {
   return (
     <section className="section section-dark">
-      <div className="container-page grid gap-10 lg:grid-cols-2 lg:items-center lg:gap-16">
+      <div className="container-page grid gap-10 lg:grid-cols-2 lg:items-center lg:gap-20">
         <div className="space-y-6">
-          <p className="eyebrow">From product to solution</p>
-          <h2 className="heading-display">
-            Supply. <span className="text-highlight">Install.</span> Support.
-          </h2>
-          <p className="text-lead max-w-xl">
-            Sometimes you need a product. Sometimes you need equipment installed and running. We support
-            you from selection through implementation.
+          <h2 className="heading-display">From product to solution</h2>
+          <p className="text-lead max-w-md">
+            Sometimes you need a product. Sometimes you need equipment installed and running. We support you from
+            selection through implementation.
           </p>
-          <a href={WHATSAPP.talkToTeam} target="_blank" rel="noopener noreferrer" className="btn-primary">
-            Talk to Our Team
+          <a
+            href={contact.wa("Hello Fuzio Gorilla, I'd like to talk to your team about a project.")}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-primary"
+          >
+            Talk to our team
           </a>
         </div>
 
-        <ol className="space-y-4">
-          {STEPS.map((s) => (
-            <li key={s.n} className="flex gap-4 rounded-2xl border border-primary/15 bg-primary/5 p-5 sm:gap-6 sm:p-6">
-              <span className="font-heading text-3xl font-bold text-tertiary sm:text-4xl">{s.n}</span>
-              <div className="space-y-1">
-                <h3 className="heading-3">{s.title}</h3>
-                <p className="text-body">{s.text}</p>
-              </div>
+        {/* A real sequence, so the numbers stay */}
+        <ol className="space-y-8">
+          {PROCESS.map((s, i) => (
+            <li
+              key={s.title}
+              className="relative pl-14 before:absolute before:left-[17px] before:top-11 before:-bottom-8 before:w-px before:bg-primary/20 last:before:hidden"
+            >
+              <span className="absolute left-0 top-0 flex size-9 items-center justify-center rounded-full bg-tertiary font-heading text-sm font-bold text-secondary">
+                {i + 1}
+              </span>
+              <h3 className="heading-3">{s.title}</h3>
+              <p className="text-body mt-1">{s.text}</p>
             </li>
           ))}
         </ol>
@@ -295,68 +456,116 @@ function Solution() {
   );
 }
 
+/* -------------------------------- Why ------------------------------- */
+
 function WhyUs() {
   return (
     <section className="section">
-      <div className="container-page">
-        <SectionHeader eyebrow="Why Fuzio Gorilla" title="Solutions that keep work moving." />
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6">
-          {WHY.map((w, i) => (
-            <div key={w.title} className="card space-y-3 p-6">
-              <span className="icon-box font-heading font-bold">{i + 1}</span>
-              <h3 className="heading-3">{w.title}</h3>
-              <p className="text-body">{w.text}</p>
+      <div className="container-page grid gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-20">
+        <div className="space-y-3 lg:sticky lg:top-24 lg:self-start">
+          <h2 className="heading-1">Why Fuzio Gorilla</h2>
+          <p className="text-body max-w-sm">Solutions that keep work moving, from a single item to a full project.</p>
+        </div>
+
+        <dl className="divide-y divide-line border-y border-line">
+          {WHY.map((w) => (
+            <div key={w.title} className="grid gap-1 py-5 sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-6">
+              <dt className="heading-3">{w.title}</dt>
+              <dd className="text-body">{w.text}</dd>
             </div>
           ))}
-        </div>
+        </dl>
       </div>
     </section>
   );
 }
 
-function Industries() {
+/* ----------------------------- Industries --------------------------- */
+
+function Industries({ contact }: { contact: Contact }) {
   return (
     <section className="section section-muted">
       <div className="container-page">
-        <SectionHeader eyebrow="Industries" title="Built for the way Kenyan businesses work." />
-        <ul className="flex flex-wrap gap-2 sm:gap-3">
-          {INDUSTRIES.map((i) => (
-            <li key={i} className="chip">
-              {i}
+        <SectionHeader
+          title="Built for the way Kenyan businesses work"
+          description="Choose your industry to start a WhatsApp enquiry."
+        />
+
+        <ul className="grid gap-px overflow-hidden rounded-xl border border-line bg-line md:grid-cols-3">
+          {INDUSTRIES.map((name) => (
+            <li key={name} className="bg-primary">
+              <a
+                href={contact.wa(`Hello Fuzio Gorilla, I'm looking for products for ${name}.`)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex h-full items-center justify-between gap-3 px-5 py-4 text-[13px] font-medium transition-colors hover:bg-secondary-soft"
+              >
+                {name}
+                <span className="text-small shrink-0">Enquire</span>
+              </a>
             </li>
           ))}
         </ul>
-        <div className="mt-8 sm:mt-10">
-          <a href={WHATSAPP.talkToTeam} target="_blank" rel="noopener noreferrer" className="btn-secondary">
-            Talk to Our Team
-          </a>
-        </div>
       </div>
     </section>
   );
 }
 
-function FinalCta() {
+/* ------------------------------ Final CTA --------------------------- */
+
+function FinalCta({ contact }: { contact: Contact }) {
   return (
     <section className="section">
       <div className="container-page">
-        <div className="rounded-3xl bg-tertiary p-8 text-secondary sm:p-12 lg:p-16">
-          <div className="max-w-2xl space-y-4">
-            <p className="eyebrow !text-secondary/70">Have a project?</p>
-            <h2 className="heading-1">Start with the requirement.</h2>
-            <p className="text-lead !text-secondary/80">
-              Tell us what you need, the quantity or specification, and where it&apos;s going. We&apos;ll help
-              find the right products and support the installation.
+        <div className="grid gap-8 rounded-3xl bg-tertiary p-8 text-secondary sm:p-12 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)] lg:gap-16 lg:p-16">
+          <div className="space-y-4">
+            <h2 className="heading-1">Have a project? Start with the requirement.</h2>
+            <p className="text-lead !text-secondary/80 max-w-lg">
+              Tell us what you need, the quantity or specification, and where it&apos;s going. We&apos;ll help find
+              the right products and support the installation.
             </p>
             <div className="flex flex-col gap-3 pt-2 sm:flex-row">
-              <a href={WHATSAPP.requestQuote} target="_blank" rel="noopener noreferrer" className="btn-secondary">
-                Request a Quote
+              <a
+                href={contact.wa("Hello Fuzio Gorilla, I'd like a quote.")}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-secondary"
+              >
+                Request a quote
               </a>
-              <a href={WHATSAPP.enquire} target="_blank" rel="noopener noreferrer" className="btn-outline !border-secondary/40">
-                WhatsApp Us
+              <a href={contact.phoneHref} className="btn-outline !border-secondary/40">
+                Call us
               </a>
             </div>
           </div>
+
+          <dl className="space-y-5 text-[13px] lg:border-l lg:border-secondary/20 lg:pl-10">
+            <div>
+              <dt className="font-medium">Phone</dt>
+              <dd>
+                <a href={contact.phoneHref} className="hover:underline">
+                  {contact.phone}
+                </a>
+              </dd>
+            </div>
+            <div>
+              <dt className="font-medium">Email</dt>
+              <dd>
+                <a href={contact.emailHref} className="break-all hover:underline">
+                  {contact.email}
+                </a>
+              </dd>
+            </div>
+            <div>
+              <dt className="font-medium">Opening hours</dt>
+              {contact.hours.map((h) => (
+                <dd key={h.label} className="flex justify-between gap-4">
+                  <span>{h.label}</span>
+                  <span>{h.value}</span>
+                </dd>
+              ))}
+            </div>
+          </dl>
         </div>
       </div>
     </section>
@@ -366,15 +575,20 @@ function FinalCta() {
 /* ------------------------------- Page ------------------------------- */
 
 export default function Home() {
+  // fetched once, shared by the sections that need them
+  const contact = useContactInfo();
+  const { categories, loading, error, refetch } = useCategories();
+
   return (
     <>
-      <Hero />
-      <Categories />
-      <FeaturedProducts />
-      <Solution />
+      <Hero categories={categories} contact={contact} />
+      <Capabilities />
+      <Categories categories={categories} loading={loading} error={error} refetch={refetch} />
+      <FeaturedProducts contact={contact} />
+      <Process contact={contact} />
       <WhyUs />
-      <Industries />
-      <FinalCta />
+      <Industries contact={contact} />
+      <FinalCta contact={contact} />
     </>
   );
 }

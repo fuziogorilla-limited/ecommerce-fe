@@ -1,0 +1,490 @@
+"use client";
+
+// components/admin/CrudPanel.tsx
+// One reusable "table + add/edit modal + delete confirm" for any admin resource.
+// You describe the columns and the form fields; it does the rest.
+
+import { useEffect, useMemo, useState } from "react";
+import type { AdminCrud } from "@/hooks/useProducts";
+import { ConfirmDialog, Modal, Notice } from "@/components/admin/ui"
+import { mediaUrl } from "@/lib/site";
+
+// eslint-disable-next-line @next/next/no-img-element
+const Img = (props: React.ImgHTMLAttributes<HTMLImageElement>) => <img loading="lazy" alt="" {...props} />;
+
+/* ------------------------------ Types ------------------------------ */
+
+export interface SelectOption {
+  value: string;
+  label: string;
+}
+
+export interface FieldDef {
+  name: string; // key in the API payload
+  label: string;
+  type: "text" | "number" | "textarea" | "checkbox" | "select" | "image" | "specs";
+  required?: boolean; // for "image": required when creating only
+  options?: SelectOption[]; // select
+  placeholder?: string;
+  help?: string;
+  maxLength?: number;
+  step?: string;
+  min?: number;
+  half?: boolean; // half width from the sm breakpoint
+  preview?: (value: string) => string | null; // select: show an image for the chosen option
+}
+
+export interface ColumnDef<T> {
+  header: string;
+  cell: (row: T) => React.ReactNode;
+  className?: string;
+}
+
+type Values = Record<string, unknown>;
+type Pair = { k: string; v: string };
+
+/* ----------------------------- Helpers ----------------------------- */
+
+/** A relation can arrive as a UUID or as a nested object. */
+export function refId(x: unknown): string {
+  if (!x) return "";
+  if (typeof x === "string") return x;
+  if (typeof x === "object" && "id" in x) return String((x as { id: unknown }).id);
+  return "";
+}
+
+export function refName(x: unknown, list: { id: string; name: string }[]): string {
+  if (x && typeof x === "object" && "name" in x) return String((x as { name: unknown }).name);
+  const id = refId(x);
+  return list.find((i) => i.id === id)?.name ?? "—";
+}
+
+function initialValues(fields: FieldDef[], row: Values | null, defaults: Values): Values {
+  const out: Values = {};
+  for (const f of fields) {
+    const raw = row ? row[f.name] : defaults[f.name];
+    switch (f.type) {
+      case "checkbox":
+        out[f.name] = raw === undefined ? false : Boolean(raw);
+        break;
+      case "select":
+        out[f.name] = refId(raw);
+        break;
+      case "image":
+        out[f.name] = null;
+        break;
+      case "specs": {
+        const pairs: Pair[] =
+          raw && typeof raw === "object" && !Array.isArray(raw)
+            ? Object.entries(raw as Record<string, unknown>).map(([k, v]) => ({ k, v: String(v) }))
+            : [];
+        out[f.name] = pairs.length ? pairs : [{ k: "", v: "" }];
+        break;
+      }
+      default:
+        out[f.name] = raw === undefined || raw === null ? "" : String(raw);
+    }
+  }
+  return out;
+}
+
+function buildPayload(fields: FieldDef[], values: Values): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const f of fields) {
+    const v = values[f.name];
+    switch (f.type) {
+      case "checkbox":
+        out[f.name] = Boolean(v);
+        break;
+      case "select":
+        out[f.name] = v === "" ? null : v;
+        break;
+      case "image":
+        if (v instanceof File) out[f.name] = v; // unchanged image: don't send the field
+        break;
+      case "specs":
+        out[f.name] = Object.fromEntries(
+          (v as Pair[]).filter((p) => p.k.trim() !== "").map((p) => [p.k.trim(), p.v.trim()])
+        );
+        break;
+      case "number":
+        if (String(v).trim() !== "") out[f.name] = String(v).trim();
+        break;
+      default:
+        out[f.name] = String(v ?? "").trim();
+    }
+  }
+  return out;
+}
+
+/* ---------------------------- Field inputs -------------------------- */
+
+function ImageField({
+  id,
+  existingUrl,
+  onChange,
+}: {
+  id: string;
+  existingUrl: string | null;
+  onChange: (file: File | null) => void;
+}) {
+  const [preview, setPreview] = useState<string | null>(null);
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+  const shown = preview ?? existingUrl;
+
+  return (
+    <div className="flex items-center gap-4">
+      <div className="size-16 shrink-0 overflow-hidden rounded-lg border border-line bg-secondary-soft">
+        {shown && <Img src={shown} alt="" className="size-full object-cover" />}
+      </div>
+      <input
+        id={id}
+        type="file"
+        accept="image/*"
+        onChange={(e) => {
+          const file = e.target.files?.[0] ?? null;
+          setPreview(file ? URL.createObjectURL(file) : null);
+          onChange(file);
+        }}
+        className="min-w-0 text-[12px] file:mr-3 file:cursor-pointer file:rounded-full file:border-0 file:bg-secondary-soft file:px-4 file:py-2 file:text-[11px] file:font-medium file:text-secondary"
+      />
+    </div>
+  );
+}
+
+function SpecsEditor({ value, onChange }: { value: Pair[]; onChange: (v: Pair[]) => void }) {
+  const patch = (i: number, part: Partial<Pair>) => onChange(value.map((p, idx) => (idx === i ? { ...p, ...part } : p)));
+  return (
+    <div className="space-y-2">
+      {value.map((p, i) => (
+        <div key={i} className="flex gap-2">
+          <input
+            aria-label="Specification name"
+            className="input"
+            placeholder="e.g. Power"
+            value={p.k}
+            onChange={(e) => patch(i, { k: e.target.value })}
+          />
+          <input
+            aria-label="Specification value"
+            className="input"
+            placeholder="e.g. 5 kW"
+            value={p.v}
+            onChange={(e) => patch(i, { v: e.target.value })}
+          />
+          <button
+            type="button"
+            aria-label="Remove specification"
+            onClick={() => onChange(value.filter((_, idx) => idx !== i))}
+            className="size-10 shrink-0 rounded-lg text-lg text-muted hover:bg-secondary-soft"
+          >
+            ×
+          </button>
+        </div>
+      ))}
+      <button type="button" onClick={() => onChange([...value, { k: "", v: "" }])} className="btn-outline btn-sm">
+        Add specification
+      </button>
+    </div>
+  );
+}
+
+/* ------------------------------ Form ------------------------------- */
+
+function RecordForm({
+  fields,
+  row,
+  defaults,
+  submitLabel,
+  busy,
+  apiError,
+  onSubmit,
+  onCancel,
+}: {
+  fields: FieldDef[];
+  row: Values | null;
+  defaults: Values;
+  submitLabel: string;
+  busy: boolean;
+  apiError: string | null;
+  onSubmit: (payload: Record<string, unknown>) => void;
+  onCancel: () => void;
+}) {
+  const [values, setValues] = useState<Values>(() => initialValues(fields, row, defaults));
+  const [problem, setProblem] = useState<string | null>(null);
+  const set = (name: string, v: unknown) => setValues((s) => ({ ...s, [name]: v }));
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    for (const f of fields) {
+      if (!f.required) continue;
+      const v = values[f.name];
+      let empty = false;
+      if (f.type === "image") empty = !(v instanceof File) && !(row && row[f.name]);
+      else if (typeof v === "string") empty = v.trim() === "";
+      if (empty) return setProblem(`${f.label} is required.`);
+    }
+    setProblem(null);
+    onSubmit(buildPayload(fields, values));
+  }
+
+  return (
+    <form onSubmit={handleSubmit} noValidate className="space-y-5">
+      <div className="grid gap-4 sm:grid-cols-2">
+        {fields.map((f) => {
+          const id = `field-${f.name}`;
+          const v = values[f.name];
+          const wrap = f.half ? "" : "sm:col-span-2";
+
+          if (f.type === "checkbox") {
+            return (
+              <label key={f.name} className={`flex items-center gap-2.5 text-[13px] ${wrap}`}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(v)}
+                  onChange={(e) => set(f.name, e.target.checked)}
+                  className="size-4 accent-secondary"
+                />
+                {f.label}
+              </label>
+            );
+          }
+
+          return (
+            <div key={f.name} className={wrap}>
+              <label htmlFor={id} className="label">
+                {f.label}
+                {f.required && <span className="text-red-700"> *</span>}
+              </label>
+
+              {f.type === "textarea" ? (
+                <textarea
+                  id={id}
+                  rows={3}
+                  className="input"
+                  maxLength={f.maxLength}
+                  placeholder={f.placeholder}
+                  value={String(v ?? "")}
+                  onChange={(e) => set(f.name, e.target.value)}
+                />
+              ) : f.type === "select" ? (
+                <>
+                  <select id={id} className="input" value={String(v ?? "")} onChange={(e) => set(f.name, e.target.value)}>
+                    <option value="">{f.required ? "Select…" : "None"}</option>
+                    {(f.options ?? []).map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                  {f.preview && v ? (
+                    <div className="mt-2 size-16 overflow-hidden rounded-lg border border-line bg-secondary-soft">
+                      {f.preview(String(v)) && <Img src={f.preview(String(v))!} alt="" className="size-full object-cover" />}
+                    </div>
+                  ) : null}
+                </>
+              ) : f.type === "image" ? (
+                <ImageField
+                  id={id}
+                  existingUrl={row ? mediaUrl((row[f.name] as string | null) ?? null) : null}
+                  onChange={(file) => set(f.name, file)}
+                />
+              ) : f.type === "specs" ? (
+                <SpecsEditor value={v as Pair[]} onChange={(next) => set(f.name, next)} />
+              ) : (
+                <input
+                  id={id}
+                  className="input"
+                  type={f.type === "number" ? "number" : "text"}
+                  inputMode={f.type === "number" ? "decimal" : undefined}
+                  step={f.step}
+                  min={f.min}
+                  maxLength={f.maxLength}
+                  placeholder={f.placeholder}
+                  value={String(v ?? "")}
+                  onChange={(e) => set(f.name, e.target.value)}
+                />
+              )}
+
+              {f.help && <p className="text-small mt-1.5">{f.help}</p>}
+            </div>
+          );
+        })}
+      </div>
+
+      {(problem || apiError) && <Notice>{problem ?? apiError}</Notice>}
+
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={onCancel} className="btn-outline btn-sm">
+          Cancel
+        </button>
+        <button type="submit" disabled={busy} className="btn-secondary btn-sm">
+          {busy ? "Saving…" : submitLabel}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/* ------------------------------ Panel ------------------------------ */
+
+export default function CrudPanel<T extends { id: string }, P>({
+  noun,
+  crud,
+  fields,
+  columns,
+  defaults = { is_active: true },
+  searchText,
+  wide,
+}: {
+  noun: string; // "brand", "product" ... used in button + dialog text
+  crud: AdminCrud<T, P>;
+  fields: FieldDef[];
+  columns: ColumnDef<T>[];
+  defaults?: Values;
+  searchText?: (row: T) => string;
+  wide?: boolean;
+}) {
+  const [editing, setEditing] = useState<{ row: T | null } | null>(null);
+  const [deleting, setDeleting] = useState<T | null>(null);
+  const [query, setQuery] = useState("");
+
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return q && searchText ? crud.items.filter((r) => searchText(r).toLowerCase().includes(q)) : crud.items;
+  }, [crud.items, query, searchText]);
+
+  function openForm(row: T | null) {
+    crud.clearActionError();
+    setEditing({ row });
+  }
+
+  async function handleSubmit(payload: Record<string, unknown>) {
+    const ok = editing?.row
+      ? await crud.update(editing.row.id, payload as unknown as Partial<P>)
+      : await crud.create(payload as unknown as P);
+    if (ok) setEditing(null);
+  }
+
+  async function handleDelete() {
+    if (!deleting) return;
+    if (await crud.remove(deleting.id)) setDeleting(null);
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        {searchText ? (
+          <input
+            type="search"
+            aria-label={`Search ${noun}s`}
+            className="input sm:max-w-xs"
+            placeholder={`Search ${noun}s`}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        ) : (
+          <span />
+        )}
+        <button type="button" onClick={() => openForm(null)} className="btn-primary btn-sm">
+          Add {noun}
+        </button>
+      </div>
+
+      {crud.error ? (
+        <div className="card flex flex-col items-start gap-3 p-6">
+          <p className="text-body">{crud.error}</p>
+          <button onClick={crud.refetch} className="btn-outline btn-sm">
+            Try again
+          </button>
+        </div>
+      ) : crud.loading ? (
+        <div className="space-y-2">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="skeleton h-14" />
+          ))}
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="card p-6">
+          <p className="text-body">
+            {query ? `No ${noun}s match “${query}”.` : `No ${noun}s yet. Use “Add ${noun}” to create the first one.`}
+          </p>
+        </div>
+      ) : (
+        <div className="card overflow-x-auto">
+          <table className="w-full text-left text-[13px]">
+            <thead>
+              <tr className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
+                {columns.map((c) => (
+                  <th key={c.header} scope="col" className={`px-4 py-3 ${c.className ?? ""}`}>
+                    {c.header}
+                  </th>
+                ))}
+                <th scope="col" className="px-4 py-3 text-right">
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.id} className="border-t border-line align-middle">
+                  {columns.map((c) => (
+                    <td key={c.header} className={`px-4 py-3 ${c.className ?? ""}`}>
+                      {c.cell(row)}
+                    </td>
+                  ))}
+                  <td className="whitespace-nowrap px-4 py-3 text-right">
+                    <button type="button" onClick={() => openForm(row)} className="btn-ghost btn-sm">
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        crud.clearActionError();
+                        setDeleting(row);
+                      }}
+                      className="btn-ghost btn-sm text-red-700"
+                    >
+                      Delete
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <Modal
+        open={editing !== null}
+        title={editing?.row ? `Edit ${noun}` : `Add ${noun}`}
+        onClose={() => setEditing(null)}
+        wide={wide}
+      >
+        {editing && (
+          <RecordForm
+            key={editing.row?.id ?? "new"}
+            fields={fields}
+            row={editing.row as unknown as Values | null}
+            defaults={defaults}
+            submitLabel={editing.row ? "Save changes" : `Add ${noun}`}
+            busy={crud.busy}
+            apiError={crud.actionError}
+            onSubmit={handleSubmit}
+            onCancel={() => setEditing(null)}
+          />
+        )}
+      </Modal>
+
+      <ConfirmDialog
+        open={deleting !== null}
+        title={`Delete this ${noun}?`}
+        message={`This can't be undone. ${noun.charAt(0).toUpperCase() + noun.slice(1)}s that are used by products or variants can't be deleted until those are changed.`}
+        busy={crud.busy}
+        error={crud.actionError}
+        onConfirm={handleDelete}
+        onCancel={() => setDeleting(null)}
+      />
+    </div>
+  );
+}

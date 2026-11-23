@@ -1,3 +1,5 @@
+import Suppliers from "@/components/admin/Suppliers";
+
 export default function Page() {
-    return <h1>Hello world</h1>
+  return <Suppliers />;
 }

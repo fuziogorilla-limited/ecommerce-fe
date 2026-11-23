@@ -1,3 +1,5 @@
+import Settings from "@/components/admin/Settings";
+
 export default function Page() {
-    return <h1>Hello world</h1>
+  return <Settings />;
 }
