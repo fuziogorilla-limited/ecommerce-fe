@@ -4,14 +4,13 @@
 // Every data hook for the storefront and the admin auth flow lives here.
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, authApi, guestApi } from "@/lib/api";
 import { SITE, mediaUrl } from "@/lib/site";
 import type {
   Brand, CartItem, CartItemPayload, Category, City, Info, InquiryPayload,
   Product, ProductCard, ProductVariant,
 } from "@/types/products";
-
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 /* ---------------------------- Generic fetch ------------------------- */
 
 interface FetchState<T> {
@@ -128,7 +127,7 @@ export function useFeaturedProducts() {
 
 /* -------------------------------- Cart ------------------------------ */
 
-export function useCart() {
+export function useCartState() {
   const { data, loading, error, refetch } = useFetch<CartItem[]>(guestApi.cart.list);
   const [items, setItems] = useState<CartItem[]>([]);
   const [busy, setBusy] = useState(false);
@@ -155,7 +154,13 @@ export function useCart() {
     (payload: CartItemPayload) =>
       run(async () => {
         const res = await guestApi.cart.add(payload);
-        if (res.data) setItems((prev) => [...prev, res.data as CartItem]);
+        const saved = res.data as CartItem | undefined;
+        if (!saved) return;
+        setItems((prev) =>
+          prev.some((i) => i.id === saved.id)
+            ? prev.map((i) => (i.id === saved.id ? saved : i))
+            : [...prev, saved]
+        );
       }),
     [run]
   );
@@ -177,12 +182,25 @@ export function useCart() {
       }),
     [run]
   );
+  
 
   const count = useMemo(() => items.reduce((sum, i) => sum + i.quantity, 0), [items]);
 
   return { items, count, loading, busy, error: error ?? actionError, add, update, remove, refetch };
 }
+type CartValue = ReturnType<typeof useCartState>;
+const CartContext = createContext<CartValue | null>(null);
 
+export function CartProvider({ children }: { children: React.ReactNode }) {
+  const cart = useCartState();
+  return <CartContext.Provider value={cart}>{children}</CartContext.Provider>;
+}
+
+export function useCart() {
+  const ctx = useContext(CartContext);
+  if (!ctx) throw new Error("useCart must be used inside <CartProvider>");
+  return ctx;
+}
 /* ------------------------------ Inquiry ----------------------------- */
 
 export function useSendInquiry() {
@@ -256,7 +274,7 @@ export function useContactInfo() {
 /* ============================ Admin authentication ======================== */
 
 export const ADMIN_LOGIN = "/admin";
-export const ADMIN_HOME = "/admin/dashboard/home";
+export const ADMIN_HOME = "/admin/dashboard/overview";
 export const OTP_LENGTH = 6;
 const RESEND_SECONDS = 60;
 const MIN_PASSWORD = 8;

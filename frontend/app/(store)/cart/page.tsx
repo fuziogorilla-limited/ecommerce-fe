@@ -1,3 +1,2 @@
-export default function Page() {
-    return <h1>Hello world</h1>
-}
+import Cart from "@/components/store/Cart";
+export default function Page() { return <Cart />; }

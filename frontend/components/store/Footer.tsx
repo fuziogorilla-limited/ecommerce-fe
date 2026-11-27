@@ -48,13 +48,6 @@ export default function Footer() {
             </li>
             <li>{SITE.location}</li>
           </ul>
-          <ul className="space-y-1 border-t border-primary/15 pt-4 text-sm text-primary/70">
-            {hours.map((h) => (
-              <li key={h.label}>
-                {h.label}: {h.value}
-              </li>
-            ))}
-          </ul>
         </div>
       </div>
 

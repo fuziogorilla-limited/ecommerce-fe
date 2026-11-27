@@ -9,7 +9,7 @@ import { useState } from "react";
 import { useAdminGuard } from "@/hooks/useProducts";
 
 const NAV = [
-  { href: "/admin/dashboard/home", label: "Overview" },
+  { href: "/admin/dashboard/overview", label: "Overview" },
   { href: "/admin/dashboard/inventory", label: "Inventory" },
   { href: "/admin/dashboard/variables", label: "Variables" },
   { href: "/admin/dashboard/orders", label: "Orders" },

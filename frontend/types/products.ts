@@ -1,7 +1,5 @@
-// types/products.ts
 // Central types for the whole app. They mirror the Django models/serializers.
 
-/* ----------------------------- Shared ----------------------------- */
 
 export type UUID = string;
 // DRF serializes DecimalField as a string by default (e.g. "1200.00")
@@ -138,6 +136,7 @@ export interface ProductVariant extends Timestamps {
   buying_price: DecimalString;
   selling_price: DecimalString;
   quantity: number;
+  moq?: number;
   is_active: boolean;
   promote: boolean;
   specifications: Specifications;
@@ -150,6 +149,7 @@ export type ProductVariantPayload = {
   buying_price: DecimalString | number;
   selling_price: DecimalString | number;
   quantity?: number;
+  moq?: number;
   is_active?: boolean;
   promote?: boolean;
   specifications: Specifications;
