@@ -3,21 +3,48 @@
 // components/admin/Configurations.tsx
 // Customer inquiries and business info (contact details + opening hours).
 
-import { useMemo, useState } from "react";
-import { inventoryApi } from "@/lib/api";
-import { useAdminCrud, type AdminCrud } from "@/hooks/useProducts";
+import { useCallback, useMemo, useState } from "react";
+import { adminApi } from "@/lib/api";
+import { useAdminCrud, useAdminInfo } from "@/hooks/useAdmin";
+import { toApiError } from "@/hooks/useApi";
+import { refName } from "@/components/admin/CrudPanel";
 import { Badge, ConfirmDialog, Modal, Notice, PageHeader, Tabs, fmtDate } from "@/components/admin/ui";
-import type { Info, InfoPayload, Inquiry, InquiryPayload, WorkingDay } from "@/types/products";
+import type {
+  AdminInfo, AdminInquiry, AdminInquiryType, InfoInput, InquiryTypeInput, InquiryUpdateInput,
+} from "@/types/admin";
 
 type Tab = "inquiries" | "info";
+
+/** useAdminCrud writes throw an ApiError; this turns that into a message to display. */
+function useActionRunner() {
+  const [error, setError] = useState<string | null>(null);
+  const clear = useCallback(() => setError(null), []);
+  const run = useCallback(async (fn: () => Promise<unknown>) => {
+    setError(null);
+    try {
+      await fn();
+      return true;
+    } catch (e) {
+      setError(toApiError(e).message);
+      return false;
+    }
+  }, []);
+  return { error, clear, run };
+}
 
 /* ============================== Inquiries ============================== */
 
 function InquiriesPanel() {
-  const crud = useAdminCrud<Inquiry, InquiryPayload>(inventoryApi.inquiries);
+  // Admin can read, archive (PATCH is_active) and delete. Guests create them through the storefront.
+  const crud = useAdminCrud<AdminInquiry, never, InquiryUpdateInput>(adminApi.inquiry);
+  const types = useAdminCrud<AdminInquiryType, InquiryTypeInput>(adminApi.inquiryType);
+  const action = useActionRunner();
+
   const [filter, setFilter] = useState<"open" | "handled" | "all">("open");
   const [viewingId, setViewingId] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<Inquiry | null>(null);
+  const [deleting, setDeleting] = useState<AdminInquiry | null>(null);
+
+  const typeName = (id: string) => refName(id, types.items);
 
   // is_active = still open. "Handled" sets it to false.
   const rows = useMemo(
@@ -57,7 +84,7 @@ function InquiriesPanel() {
       {crud.error ? (
         <div className="card flex flex-col items-start gap-3 p-6">
           <p className="text-body">{crud.error}</p>
-          <button onClick={crud.refetch} className="btn-outline btn-sm">
+          <button onClick={crud.reload} className="btn-outline btn-sm">
             Try again
           </button>
         </div>
@@ -90,19 +117,26 @@ function InquiriesPanel() {
                     <p className="font-medium">{i.name}</p>
                     <p className="text-small">{i.phone_number || i.email || "—"}</p>
                   </td>
-                  <td className="px-4 py-3">{i.enquiry_type || "—"}</td>
+                  <td className="px-4 py-3">{typeName(i.enquiry_type)}</td>
                   <td className="whitespace-nowrap px-4 py-3">{fmtDate(i.created_on)}</td>
                   <td className="px-4 py-3">
                     <Badge tone={i.is_active ? "warning" : "success"}>{i.is_active ? "Open" : "Handled"}</Badge>
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-right">
-                    <button type="button" onClick={() => setViewingId(i.id)} className="btn-ghost btn-sm">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        action.clear();
+                        setViewingId(i.id);
+                      }}
+                      className="btn-ghost btn-sm"
+                    >
                       View
                     </button>
                     <button
                       type="button"
                       onClick={() => {
-                        crud.clearActionError();
+                        action.clear();
                         setDeleting(i);
                       }}
                       className="btn-ghost btn-sm text-red-700"
@@ -124,7 +158,7 @@ function InquiriesPanel() {
               {[
                 ["Name", viewing.name],
                 ["Company", viewing.company],
-                ["Type", viewing.enquiry_type],
+                ["Type", typeName(viewing.enquiry_type)],
                 ["Received", fmtDate(viewing.created_on)],
               ].map(([k, v]) => (
                 <div key={k}>
@@ -165,7 +199,7 @@ function InquiriesPanel() {
               </p>
             </div>
 
-            {crud.actionError && <Notice>{crud.actionError}</Notice>}
+            {action.error && <Notice>{action.error}</Notice>}
 
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setViewingId(null)} className="btn-outline btn-sm">
@@ -173,8 +207,8 @@ function InquiriesPanel() {
               </button>
               <button
                 type="button"
-                disabled={crud.busy}
-                onClick={() => crud.update(viewing.id, { is_active: !viewing.is_active })}
+                disabled={crud.saving}
+                onClick={() => action.run(() => crud.update(viewing.id, { is_active: !viewing.is_active }))}
                 className="btn-secondary btn-sm"
               >
                 {viewing.is_active ? "Mark as handled" : "Reopen"}
@@ -188,10 +222,10 @@ function InquiriesPanel() {
         open={deleting !== null}
         title="Delete this inquiry?"
         message="This can't be undone."
-        busy={crud.busy}
-        error={crud.actionError}
+        busy={crud.saving}
+        error={action.error}
         onConfirm={async () => {
-          if (deleting && (await crud.remove(deleting.id))) setDeleting(null);
+          if (deleting && (await action.run(() => crud.remove(deleting.id)))) setDeleting(null);
         }}
         onCancel={() => setDeleting(null)}
       />
@@ -200,6 +234,8 @@ function InquiriesPanel() {
 }
 
 /* ============================ Business info ============================ */
+
+type WorkingDay = "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
 
 const DAYS: { key: WorkingDay; label: string }[] = [
   { key: "monday", label: "Monday" },
@@ -226,14 +262,14 @@ const DEFAULT_HOURS: Hours = {
 };
 
 /** Reads saved hours. `legacy` is true when the saved JSON isn't in the per-day format this form writes. */
-function parseHours(raw: Info["working_hrs"] | undefined): { hours: Hours; legacy: boolean } {
+function parseHours(raw: AdminInfo["working_hrs"] | undefined): { hours: Hours; legacy: boolean } {
   const hours = Object.fromEntries(DAYS.map((d) => [d.key, { ...DEFAULT_HOURS[d.key] }])) as Hours;
   if (!raw || typeof raw !== "object" || Array.isArray(raw) || Object.keys(raw).length === 0) {
     return { hours, legacy: false };
   }
   let matched = 0;
   for (const { key } of DAYS) {
-    const v = raw[key];
+    const v = raw[key] as Partial<DayState> | null | undefined;
     if (v && typeof v === "object") {
       matched++;
       hours[key] = { open: v.open ?? hours[key].open, close: v.close ?? hours[key].close, closed: Boolean(v.closed) };
@@ -242,7 +278,15 @@ function parseHours(raw: Info["working_hrs"] | undefined): { hours: Hours; legac
   return { hours, legacy: matched === 0 };
 }
 
-function InfoForm({ info, crud }: { info: Info | null; crud: AdminCrud<Info, InfoPayload> }) {
+function InfoForm({
+  info,
+  save,
+  saving,
+}: {
+  info: AdminInfo | null;
+  save: (payload: InfoInput) => Promise<AdminInfo>;
+  saving: boolean;
+}) {
   const parsed = useMemo(() => parseHours(info?.working_hrs), [info]);
   const [phone, setPhone] = useState(info?.phone_number ?? "");
   const [whatsapp, setWhatsapp] = useState(info?.whatsapp_number ?? "");
@@ -266,14 +310,18 @@ function InfoForm({ info, crud }: { info: Info | null; crud: AdminCrud<Info, Inf
     }
     setProblem("");
 
-    const payload: InfoPayload = {
+    const payload: InfoInput = {
       phone_number: phone.trim(),
       whatsapp_number: whatsapp.trim(),
       email: email.trim(),
       working_hrs: Object.fromEntries(DAYS.map((d) => [d.key, hours[d.key]])),
     };
-    const ok = info ? await crud.update(info.id, payload) : await crud.create(payload);
-    setSaved(ok);
+    try {
+      await save(payload); // POST the first time, PATCH afterwards (the backend allows one record)
+      setSaved(true);
+    } catch (err) {
+      setProblem(toApiError(err).message);
+    }
   }
 
   return (
@@ -322,12 +370,12 @@ function InfoForm({ info, crud }: { info: Info | null; crud: AdminCrud<Info, Inf
         </div>
       </fieldset>
 
-      {(problem || crud.actionError) && <Notice>{problem || crud.actionError}</Notice>}
+      {problem && <Notice>{problem}</Notice>}
       {saved && <Notice tone="success">Business info saved. The storefront will show it on the next load.</Notice>}
 
       <div className="flex justify-end">
-        <button type="submit" disabled={crud.busy} className="btn-secondary btn-sm">
-          {crud.busy ? "Saving…" : "Save changes"}
+        <button type="submit" disabled={saving} className="btn-secondary btn-sm">
+          {saving ? "Saving…" : "Save changes"}
         </button>
       </div>
     </form>
@@ -335,19 +383,19 @@ function InfoForm({ info, crud }: { info: Info | null; crud: AdminCrud<Info, Inf
 }
 
 function InfoPanel() {
-  const crud = useAdminCrud<Info, InfoPayload>(inventoryApi.info);
-  const info = crud.items[0] ?? null;
+  const { info, loading, saving, error, reload, save } = useAdminInfo();
 
-  if (crud.error) {
+  if (error) {
     return (
       <div className="card flex flex-col items-start gap-3 p-6">
-        <p className="text-body">{crud.error}</p>
-        <button onClick={crud.refetch} className="btn-outline btn-sm">Try again</button>
+        <p className="text-body">{error}</p>
+        <button onClick={reload} className="btn-outline btn-sm">Try again</button>
       </div>
     );
   }
-  if (crud.loading) return <div className="skeleton h-96 max-w-2xl" />;
-  return <InfoForm key={info?.id ?? "new"} info={info} crud={crud} />;
+  if (loading) return <div className="skeleton h-96 max-w-2xl" />;
+  // The key stays constant so the "saved" notice survives the first save (create -> info appears).
+  return <InfoForm key="info" info={info} save={save} saving={saving} />;
 }
 
 /* ================================ Page ================================= */

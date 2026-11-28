@@ -3,10 +3,15 @@
 // components/admin/CrudPanel.tsx
 // One reusable "table + add/edit modal + delete confirm" for any admin resource.
 // You describe the columns and the form fields; it does the rest.
+//
+// Works with useAdminCrud (hooks/useAdmin.ts): create / update / remove THROW an ApiError,
+// so this component owns the error display: per-field messages under inputs, anything else
+// in a notice at the bottom of the form or dialog.
 
 import { useEffect, useMemo, useState } from "react";
-import type { AdminCrud } from "@/hooks/useProducts";
-import { ConfirmDialog, Modal, Notice } from "@/components/admin/ui"
+import type { AdminCrud } from "@/hooks/useAdmin";
+import { toApiError } from "@/hooks/useApi";
+import { ConfirmDialog, Modal, Notice } from "@/components/admin/ui";
 import { mediaUrl } from "@/lib/site";
 
 // eslint-disable-next-line @next/next/no-img-element
@@ -42,6 +47,7 @@ export interface ColumnDef<T> {
 
 type Values = Record<string, unknown>;
 type Pair = { k: string; v: string };
+type FieldErrors = Record<string, string>;
 
 /* ----------------------------- Helpers ----------------------------- */
 
@@ -107,9 +113,13 @@ function buildPayload(fields: FieldDef[], values: Values): Record<string, unknow
           (v as Pair[]).filter((p) => p.k.trim() !== "").map((p) => [p.k.trim(), p.v.trim()])
         );
         break;
-      case "number":
-        if (String(v).trim() !== "") out[f.name] = String(v).trim();
+      case "number": {
+        // Sent as a string so decimals stay exact. Empty -> null, so an optional number
+        // (e.g. minimum order quantity) can be cleared while editing.
+        const s = String(v ?? "").trim();
+        out[f.name] = s === "" ? null : s;
         break;
+      }
       default:
         out[f.name] = String(v ?? "").trim();
     }
@@ -189,6 +199,13 @@ function SpecsEditor({ value, onChange }: { value: Pair[]; onChange: (v: Pair[])
   );
 }
 
+const FieldError = ({ message }: { message?: string }) =>
+  message ? (
+    <p className="mt-1.5 text-[12px] text-red-700" role="alert">
+      {message}
+    </p>
+  ) : null;
+
 /* ------------------------------ Form ------------------------------- */
 
 function RecordForm({
@@ -198,6 +215,7 @@ function RecordForm({
   submitLabel,
   busy,
   apiError,
+  fieldErrors,
   onSubmit,
   onCancel,
 }: {
@@ -207,6 +225,7 @@ function RecordForm({
   submitLabel: string;
   busy: boolean;
   apiError: string | null;
+  fieldErrors: FieldErrors;
   onSubmit: (payload: Record<string, unknown>) => void;
   onCancel: () => void;
 }) {
@@ -235,18 +254,22 @@ function RecordForm({
           const id = `field-${f.name}`;
           const v = values[f.name];
           const wrap = f.half ? "" : "sm:col-span-2";
+          const error = fieldErrors[f.name];
 
           if (f.type === "checkbox") {
             return (
-              <label key={f.name} className={`flex items-center gap-2.5 text-[13px] ${wrap}`}>
-                <input
-                  type="checkbox"
-                  checked={Boolean(v)}
-                  onChange={(e) => set(f.name, e.target.checked)}
-                  className="size-4 accent-secondary"
-                />
-                {f.label}
-              </label>
+              <div key={f.name} className={wrap}>
+                <label className="flex items-center gap-2.5 text-[13px]">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(v)}
+                    onChange={(e) => set(f.name, e.target.checked)}
+                    className="size-4 accent-secondary"
+                  />
+                  {f.label}
+                </label>
+                <FieldError message={error} />
+              </div>
             );
           }
 
@@ -306,6 +329,7 @@ function RecordForm({
                 />
               )}
 
+              <FieldError message={error} />
               {f.help && <p className="text-small mt-1.5">{f.help}</p>}
             </div>
           );
@@ -328,7 +352,7 @@ function RecordForm({
 
 /* ------------------------------ Panel ------------------------------ */
 
-export default function CrudPanel<T extends { id: string }, P>({
+export default function CrudPanel<T extends { id: string }, C extends object, U extends object>({
   noun,
   crud,
   fields,
@@ -338,7 +362,7 @@ export default function CrudPanel<T extends { id: string }, P>({
   wide,
 }: {
   noun: string; // "brand", "product" ... used in button + dialog text
-  crud: AdminCrud<T, P>;
+  crud: AdminCrud<T, C, U>;
   fields: FieldDef[];
   columns: ColumnDef<T>[];
   defaults?: Values;
@@ -348,27 +372,58 @@ export default function CrudPanel<T extends { id: string }, P>({
   const [editing, setEditing] = useState<{ row: T | null } | null>(null);
   const [deleting, setDeleting] = useState<T | null>(null);
   const [query, setQuery] = useState("");
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return q && searchText ? crud.items.filter((r) => searchText(r).toLowerCase().includes(q)) : crud.items;
   }, [crud.items, query, searchText]);
 
+  function clearErrors() {
+    setActionError(null);
+    setFieldErrors({});
+  }
+
   function openForm(row: T | null) {
-    crud.clearActionError();
+    clearErrors();
     setEditing({ row });
   }
 
   async function handleSubmit(payload: Record<string, unknown>) {
-    const ok = editing?.row
-      ? await crud.update(editing.row.id, payload as unknown as Partial<P>)
-      : await crud.create(payload as unknown as P);
-    if (ok) setEditing(null);
+    clearErrors();
+    try {
+      if (editing?.row) await crud.update(editing.row.id, payload as unknown as U);
+      else await crud.create(payload as unknown as C);
+      setEditing(null);
+    } catch (e) {
+      const err = toApiError(e);
+      // Messages for fields in this form go under their inputs; the rest (e.g. "A variant with
+      // this product, color and size already exists.") goes in the notice.
+      const known = new Set(fields.map((f) => f.name));
+      const mine: FieldErrors = {};
+      const other: string[] = [];
+      for (const [key, msg] of Object.entries(err.fieldErrors)) {
+        if (known.has(key)) mine[key] = msg;
+        else other.push(msg);
+      }
+      setFieldErrors(mine);
+      setActionError(
+        other.length ? other.join(" ") : Object.keys(mine).length ? "Please fix the highlighted fields." : err.message
+      );
+    }
   }
 
   async function handleDelete() {
     if (!deleting) return;
-    if (await crud.remove(deleting.id)) setDeleting(null);
+    setActionError(null);
+    try {
+      await crud.remove(deleting.id);
+      setDeleting(null);
+    } catch (e) {
+      // A 409 comes back as "this item is still in use. Deactivate it instead."
+      setActionError(toApiError(e).message);
+    }
   }
 
   return (
@@ -394,7 +449,7 @@ export default function CrudPanel<T extends { id: string }, P>({
       {crud.error ? (
         <div className="card flex flex-col items-start gap-3 p-6">
           <p className="text-body">{crud.error}</p>
-          <button onClick={crud.refetch} className="btn-outline btn-sm">
+          <button onClick={crud.reload} className="btn-outline btn-sm">
             Try again
           </button>
         </div>
@@ -440,7 +495,7 @@ export default function CrudPanel<T extends { id: string }, P>({
                     <button
                       type="button"
                       onClick={() => {
-                        crud.clearActionError();
+                        clearErrors();
                         setDeleting(row);
                       }}
                       className="btn-ghost btn-sm text-red-700"
@@ -468,8 +523,9 @@ export default function CrudPanel<T extends { id: string }, P>({
             row={editing.row as unknown as Values | null}
             defaults={defaults}
             submitLabel={editing.row ? "Save changes" : `Add ${noun}`}
-            busy={crud.busy}
-            apiError={crud.actionError}
+            busy={crud.saving}
+            apiError={actionError}
+            fieldErrors={fieldErrors}
             onSubmit={handleSubmit}
             onCancel={() => setEditing(null)}
           />
@@ -480,8 +536,8 @@ export default function CrudPanel<T extends { id: string }, P>({
         open={deleting !== null}
         title={`Delete this ${noun}?`}
         message={`This can't be undone. ${noun.charAt(0).toUpperCase() + noun.slice(1)}s that are used by products or variants can't be deleted until those are changed.`}
-        busy={crud.busy}
-        error={crud.actionError}
+        busy={crud.saving}
+        error={actionError}
         onConfirm={handleDelete}
         onCancel={() => setDeleting(null)}
       />

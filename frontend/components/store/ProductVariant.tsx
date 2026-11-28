@@ -4,7 +4,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
-import { useCart, useProduct } from "@/hooks/useProducts";
+import { useCart, useProduct } from "@/hooks/useApi";
 import { WHATSAPP, formatKES } from "@/lib/site";
 import type { ProductVariant } from "@/types/products";
 

@@ -2,7 +2,7 @@
 
 // components/store/Products.tsx
 import Link from "next/link";
-import { ALL_BRANDS, useCatalogue } from "@/hooks/useProducts";
+import { ALL_BRANDS, useCatalogue } from "@/hooks/useApi";
 import { WHATSAPP, formatKES } from "@/lib/site";
 import type { ProductCard } from "@/types/products";
 

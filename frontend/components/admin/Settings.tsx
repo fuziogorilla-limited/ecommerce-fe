@@ -2,12 +2,13 @@
 
 // components/admin/Settings.tsx
 // Account settings for the signed-in admin. Currently: change password.
+// All logic lives in hooks/useAdmin.ts (usePasswordReset).
 
-import { OTP_LENGTH, useChangePassword } from "@/hooks/useProducts";
+import { OTP_LENGTH, usePasswordReset } from "@/hooks/useAdmin";
 import { Notice, PageHeader } from "@/components/admin/ui";
 
 function PasswordCard() {
-  const p = useChangePassword();
+  const p = usePasswordReset();
 
   const stepNumber = p.step === "email" ? 1 : p.step === "otp" ? 2 : 3;
 

@@ -2,7 +2,7 @@
 
 // components/store/Footer.tsx
 import Link from "next/link";
-import { useContactInfo } from "@/hooks/useProducts";
+import { useContactInfo } from "@/hooks/useApi";
 import { SITE } from "@/lib/site";
 
 const SHOP = [

@@ -3,7 +3,7 @@
 // components/store/Contact.tsx
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { useContactInfo, useSendInquiry } from "@/hooks/useProducts";
+import { useContactInfo, useSendInquiry } from "@/hooks/useApi";
 import { SITE } from "@/lib/site";
 
 /** `value` is what the API stores; `hint` explains the category once it's chosen. */

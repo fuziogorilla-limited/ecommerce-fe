@@ -4,7 +4,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
-import { useCategories, useContactInfo, useFeaturedProducts } from "@/hooks/useProducts";
+import { useCategories, useContactInfo, useFeaturedProducts } from "@/hooks/useApi";
 import { formatKES, mediaUrl } from "@/lib/site";
 import type { Category, ProductCard } from "@/types/products";
 

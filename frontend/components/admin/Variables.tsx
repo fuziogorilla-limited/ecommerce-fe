@@ -5,15 +5,15 @@
 // brands, cities (delivery cost), colours, sizes and product images.
 
 import { useState } from "react";
-import { inventoryApi } from "@/lib/api";
-import { useAdminCrud } from "@/hooks/useProducts";
+import { adminApi } from "@/lib/api";
+import { useAdminCrud } from "@/hooks/useAdmin";
 import { formatKES, mediaUrl } from "@/lib/site";
 import CrudPanel, { type ColumnDef, type FieldDef } from "@/components/admin/CrudPanel";
-import { Badge, PageHeader, Tabs, Thumb, fmtDate } from "@/components/admin/ui"
+import { Badge, PageHeader, Tabs, Thumb, fmtDate } from "@/components/admin/ui";
 import type {
-  Brand, BrandPayload, City, CityPayload, Color, ColorPayload, ProductImage, ProductImagePayload,
-  Size, SizePayload,
-} from "@/types/products";
+  AdminBrand, AdminCity, AdminColor, AdminProductImage, AdminSize,
+  BrandInput, CityInput, ColorInput, ProductImageInput, SizeInput,
+} from "@/types/admin";
 
 type Tab = "brands" | "cities" | "colors" | "sizes" | "images";
 
@@ -37,18 +37,19 @@ const cityFields: FieldDef[] = [
 const nameOnly: FieldDef[] = [{ name: "name", label: "Name", type: "text", required: true, maxLength: 50 }];
 
 const imageFields: FieldDef[] = [
-  { name: "image", label: "Image", type: "image", required: true, help: "Used by products. Square images look best." },
+  { name: "image", label: "Image", type: "image", required: true, help: "Used by products. Max 2 MB. Square images look best." },
 ];
 
 /* ----------------------------- Columns ------------------------------ */
 
-const brandColumns: ColumnDef<Brand>[] = [
+const brandColumns: ColumnDef<AdminBrand>[] = [
   { header: "Brand", cell: (b) => <span className="font-medium">{b.name}</span> },
   { header: "Promoted", cell: (b) => (b.promote ? <Badge tone="warning">Promoted</Badge> : "—") },
   { header: "Status", cell: (b) => status(b.is_active) },
 ];
 
-const cityColumns: ColumnDef<City>[] = [
+// Display only: the backend sends money as a string and the UI never calculates with it.
+const cityColumns: ColumnDef<AdminCity>[] = [
   { header: "City", cell: (c) => <span className="font-medium">{c.name}</span> },
   { header: "Transport fee", cell: (c) => formatKES(Number(c.transport)) },
   { header: "Status", cell: (c) => status(c.is_active) },
@@ -59,7 +60,7 @@ const simpleColumns = <T extends { name: string; added_on: string }>(label: stri
   { header: "Added", cell: (r) => fmtDate(r.added_on) },
 ];
 
-const imageColumns: ColumnDef<ProductImage>[] = [
+const imageColumns: ColumnDef<AdminProductImage>[] = [
   {
     header: "Image",
     cell: (i) => (
@@ -77,11 +78,11 @@ const imageColumns: ColumnDef<ProductImage>[] = [
 export default function Variables() {
   const [tab, setTab] = useState<Tab>("brands");
 
-  const brands = useAdminCrud<Brand, BrandPayload>(inventoryApi.brands);
-  const cities = useAdminCrud<City, CityPayload>(inventoryApi.cities);
-  const colors = useAdminCrud<Color, ColorPayload>(inventoryApi.colors);
-  const sizes = useAdminCrud<Size, SizePayload>(inventoryApi.sizes);
-  const images = useAdminCrud<ProductImage, ProductImagePayload>(inventoryApi.productImages);
+  const brands = useAdminCrud<AdminBrand, BrandInput>(adminApi.brand);
+  const cities = useAdminCrud<AdminCity, CityInput>(adminApi.city);
+  const colors = useAdminCrud<AdminColor, ColorInput>(adminApi.color);
+  const sizes = useAdminCrud<AdminSize, SizeInput>(adminApi.size);
+  const images = useAdminCrud<AdminProductImage, ProductImageInput>(adminApi.productImage, { fileFields: ["image"] });
 
   return (
     <>
@@ -103,17 +104,31 @@ export default function Variables() {
       />
 
       {tab === "brands" && (
-        <CrudPanel noun="brand" crud={brands} fields={brandFields} columns={brandColumns} searchText={(b) => b.name} />
+        <CrudPanel
+          noun="brand"
+          crud={brands}
+          fields={brandFields}
+          columns={brandColumns}
+          defaults={{ is_active: true }}
+          searchText={(b) => b.name}
+        />
       )}
       {tab === "cities" && (
-        <CrudPanel noun="city" crud={cities} fields={cityFields} columns={cityColumns} searchText={(c) => c.name} />
+        <CrudPanel
+          noun="city"
+          crud={cities}
+          fields={cityFields}
+          columns={cityColumns}
+          defaults={{ is_active: true }}
+          searchText={(c) => c.name}
+        />
       )}
       {tab === "colors" && (
         <CrudPanel
           noun="colour"
           crud={colors}
           fields={nameOnly}
-          columns={simpleColumns<Color>("Colour")}
+          columns={simpleColumns<AdminColor>("Colour")}
           defaults={{}}
           searchText={(c) => c.name}
         />
@@ -123,7 +138,7 @@ export default function Variables() {
           noun="size"
           crud={sizes}
           fields={nameOnly}
-          columns={simpleColumns<Size>("Size")}
+          columns={simpleColumns<AdminSize>("Size")}
           defaults={{}}
           searchText={(s) => s.name}
         />

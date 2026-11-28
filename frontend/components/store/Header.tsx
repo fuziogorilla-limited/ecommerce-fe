@@ -5,7 +5,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, useState } from "react";
-import { useCart, useContactInfo } from "@/hooks/useProducts";
+import { useCart, useContactInfo } from "@/hooks/useApi";
 
 const NAV = [
   { href: "/", label: "Home" },

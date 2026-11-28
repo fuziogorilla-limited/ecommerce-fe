@@ -1,213 +1,546 @@
-// lib/api.ts
-import API_ROUTES from "@/lib/routes";
+/**
+ * lib/api.ts
+ * Typed API client for the e-commerce backend.
+ *
+ *   import { guestApi, adminApi, authApi, ApiError, getErrorMessage } from "@/lib/api";
+ *
+ * Setup: add to .env.local
+ *   NEXT_PUBLIC_API_BASE_URL=http://localhost:8000/api
+ *
+ * Notes
+ *  - Guest cart and orders are tied to a session COOKIE. Call them from the browser (client
+ *    components / event handlers). Server components don't carry the visitor's cookie.
+ *    Public catalog reads work anywhere (server or client).
+ *  - Cross-origin frontends need the backend's CORS_ALLOW_CREDENTIALS + SameSite=None cookie
+ *    settings; every request here is sent with credentials: "include".
+ *  - Money values are strings from the backend ("34500.00"). Never compute with them in the UI.
+ */
+import { adminRoutes, authRoutes, guestRoutes, type ResourceRoutes } from "./routes";
+import type { ApiMessage, Paginated, UUID, WriteResponse } from "../types/common";
 import type {
-  ApiErrorBody, ApiMessage, Brand, BrandPayload, CartItem, CartItemPayload,
-  Category, CategoryPayload, City, CityPayload, Color, ColorPayload, Info,
-  InfoPayload, Inquiry, InquiryPayload, LoginPayload, LoginResponse, Product,
-  ProductImage, ProductImagePayload, ProductPayload, ProductVariant,
-  ProductVariantPayload, Size, SizePayload, Supplier, SupplierPayload, User,
-  UserPayload,
-} from "@/types/products";
+  AddToCartInput,
+  BrandListParams,
+  Cart,
+  CartItemRecord,
+  CategoryListParams,
+  GuestBrand,
+  GuestCategory,
+  GuestCity,
+  GuestInquiryType,
+  GuestProduct,
+  GuestProductDetail,
+  GuestProductVariant,
+  GuestStoreInfo,
+  InquiryInput,
+  Order,
+  PlaceOrderInput,
+  ProductListParams,
+  ProductVariantListParams,
+  UpdateCartLineInput,
+} from "../types/guest";
+import type {
+  AdminBrand,
+  AdminCategory,
+  AdminCity,
+  AdminColor,
+  AdminInfo,
+  AdminInquiry,
+  AdminInquiryType,
+  AdminProduct,
+  AdminProductImage,
+  AdminProductVariant,
+  AdminSize,
+  BrandAdminParams,
+  BrandInput,
+  CategoryAdminParams,
+  CategoryInput,
+  CityAdminParams,
+  CityInput,
+  ColorAdminParams,
+  ColorInput,
+  InfoAdminParams,
+  InfoInput,
+  InquiryAdminParams,
+  InquiryTypeAdminParams,
+  InquiryTypeInput,
+  InquiryUpdateInput,
+  LoginInput,
+  LoginResponse,
+  ProductAdminParams,
+  ProductImageAdminParams,
+  ProductImageInput,
+  ProductInput,
+  ProductVariantAdminParams,
+  ProductVariantInput,
+  SizeAdminParams,
+  SizeInput,
+  AdminSupplier, 
+  SupplierInput,
+  SupplierAdminParams,
+  ResetPasswordInput
+} from "../types/admin";
 
-/* ------------------------- Token storage -------------------------- */
+// ===========================================================================
+// Config
+// ===========================================================================
+function getBaseUrl(): string {
+  const base = process.env.NEXT_PUBLIC_API_BASE_URL;
+  if (!base) {
+    throw new Error("NEXT_PUBLIC_API_BASE_URL is not set. Add it to your .env.local file.");
+  }
+  return base.replace(/\/+$/, "");
+}
 
-const ACCESS_KEY = "access_token";
-const REFRESH_KEY = "refresh_token";
-const isBrowser = typeof window !== "undefined";
+// ===========================================================================
+// Errors
+// ===========================================================================
+/**
+ * Backend error bodies come in a few shapes:
+ *   {"message": "..."}                    custom messages (409 conflicts, invalid filter, ...)
+ *   {"detail": "..."}                     DRF auth / throttling / not found
+ *   {"field": ["msg", ...]}               validation, including {"cart": ["Your cart is empty."]}
+ *   {"quantity": "msg"}                   cart validation
+ */
+function extractMessage(data: unknown): string | undefined {
+  if (data == null) return undefined;
+  if (typeof data === "string") return data.trim().startsWith("<") ? undefined : data;
+  if (Array.isArray(data)) {
+    const parts = data.map(extractMessage).filter(Boolean);
+    return parts.length ? parts.join(" ") : undefined;
+  }
+  if (typeof data === "object") {
+    const obj = data as Record<string, unknown>;
+    if (typeof obj.message === "string") return obj.message;
+    if (typeof obj.detail === "string") return obj.detail;
+    for (const value of Object.values(obj)) {
+      const msg = extractMessage(value);
+      if (msg) return msg;
+    }
+  }
+  return undefined;
+}
 
-export const tokens = {
-  get access() {
-    return isBrowser ? localStorage.getItem(ACCESS_KEY) : null;
+export class ApiError extends Error {
+  readonly status: number;
+  readonly data: unknown;
+
+  constructor(status: number, data: unknown, fallback?: string) {
+    super(extractMessage(data) ?? fallback ?? `Request failed (${status})`);
+    this.name = "ApiError";
+    this.status = status;
+    this.data = data;
+  }
+
+  /** First message per field, ready to show under form inputs: { phone_number: "Enter a valid phone number." } */
+  get fieldErrors(): Record<string, string> {
+    const out: Record<string, string> = {};
+    if (this.data && typeof this.data === "object" && !Array.isArray(this.data)) {
+      for (const [key, value] of Object.entries(this.data as Record<string, unknown>)) {
+        if (key === "message" || key === "detail") continue;
+        const msg = extractMessage(value);
+        if (msg) out[key] = msg;
+      }
+    }
+    return out;
+  }
+
+  get isNetworkError() {
+    return this.status === 0;
+  }
+  get isUnauthorized() {
+    return this.status === 401;
+  }
+  get isForbidden() {
+    return this.status === 403;
+  }
+  get isNotFound() {
+    return this.status === 404;
+  }
+  /** 409: e.g. deleting something that is still in use. */
+  get isConflict() {
+    return this.status === 409;
+  }
+  get isThrottled() {
+    return this.status === 429;
+  }
+}
+
+/** Safe message for toasts / alerts from anything thrown. */
+export function getErrorMessage(error: unknown, fallback = "Something went wrong. Please try again."): string {
+  if (error instanceof ApiError) return error.message;
+  if (error instanceof Error && error.message) return error.message;
+  return fallback;
+}
+
+// ===========================================================================
+// Admin token storage (browser only)
+// localStorage is simple but readable by any script on the page. For stricter security, keep the
+// tokens in httpOnly cookies set by Next.js route handlers instead.
+// ===========================================================================
+const ACCESS_KEY = "admin_access_token";
+const REFRESH_KEY = "admin_refresh_token";
+
+const storage = {
+  get: (key: string): string | null => {
+    if (typeof window === "undefined") return null;
+    try {
+      return window.localStorage.getItem(key);
+    } catch {
+      return null;
+    }
   },
-  get refresh() {
-    return isBrowser ? localStorage.getItem(REFRESH_KEY) : null;
+  set: (key: string, value: string) => {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(key, value);
+    } catch {
+      /* storage unavailable (private mode, quota) */
+    }
   },
-  set(access: string, refresh: string) {
-    if (!isBrowser) return;
-    localStorage.setItem(ACCESS_KEY, access);
-    localStorage.setItem(REFRESH_KEY, refresh);
-  },
-  clear() {
-    if (!isBrowser) return;
-    localStorage.removeItem(ACCESS_KEY);
-    localStorage.removeItem(REFRESH_KEY);
+  remove: (key: string) => {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      /* ignore */
+    }
   },
 };
 
-/* ---------------------------- Core fetch --------------------------- */
+export const tokenStore = {
+  getAccess: () => storage.get(ACCESS_KEY),
+  getRefresh: () => storage.get(REFRESH_KEY),
+  set(access: string, refresh?: string) {
+    storage.set(ACCESS_KEY, access);
+    if (refresh) storage.set(REFRESH_KEY, refresh);
+  },
+  clear() {
+    storage.remove(ACCESS_KEY);
+    storage.remove(REFRESH_KEY);
+  },
+};
 
-export class ApiError extends Error {
-  status: number;
-  body: ApiErrorBody | null;
-  constructor(status: number, body: ApiErrorBody | null) {
-    super(body?.message || body?.detail || `Request failed (${status})`);
-    this.name = "ApiError";
-    this.status = status;
-    this.body = body;
-  }
+let unauthorizedHandler: (() => void) | null = null;
+
+/** Called when an admin request is still 401 after a refresh attempt. Typically: redirect to /admin/login. */
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  unauthorizedHandler = handler;
 }
 
-type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
+// ===========================================================================
+// Core request
+// ===========================================================================
+type HttpMethod = "GET" | "POST" | "PATCH" | "DELETE";
+type NextInit = RequestInit & { next?: { revalidate?: number | false; tags?: string[] } };
 
-interface RequestOptions {
-  auth?: boolean; // attach the JWT (admin endpoints). Default false.
-  params?: Record<string, string | number | boolean | undefined | null>;
+export interface RequestOptions {
+  /** Query string. undefined / null / "" values are dropped; booleans become "true" / "false". */
+  params?: object;
+  /** Plain objects are sent as JSON. FormData is sent as multipart (use it for image uploads). */
+  body?: unknown;
+  /** Send the admin Bearer token and auto-refresh it on 401. */
+  auth?: boolean;
   signal?: AbortSignal;
+  headers?: HeadersInit;
+  /** Passed straight to fetch, e.g. { next: { revalidate: 60 } } for cached public catalog reads in Next.js. */
+  init?: NextInit;
 }
 
-function buildUrl(url: string, params?: RequestOptions["params"]) {
-  if (!params) return url;
-  const qs = new URLSearchParams();
-  Object.entries(params).forEach(([k, v]) => {
-    if (v !== undefined && v !== null && v !== "") qs.append(k, String(v));
-  });
-  const s = qs.toString();
-  return s ? `${url}?${s}` : url;
-}
-
-// Converts a plain object into FormData when it contains a File/Blob
-function toBody(data: unknown): { body?: BodyInit; json: boolean } {
-  if (data === undefined) return { json: false };
-  if (data instanceof FormData) return { body: data, json: false };
-
-  const hasFile =
-    typeof data === "object" &&
-    data !== null &&
-    Object.values(data).some((v) => v instanceof Blob);
-
-  if (hasFile) {
-    const fd = new FormData();
-    Object.entries(data as Record<string, unknown>).forEach(([k, v]) => {
-      if (v === undefined || v === null) return;
-      fd.append(k, v instanceof Blob ? v : String(v));
-    });
-    return { body: fd, json: false };
+function buildUrl(path: string, params?: object): string {
+  const search = new URLSearchParams();
+  if (params) {
+    for (const [key, value] of Object.entries(params as Record<string, unknown>)) {
+      if (value === undefined || value === null || value === "") continue;
+      search.append(key, String(value));
+    }
   }
-  return { body: JSON.stringify(data), json: true };
+  const qs = search.toString();
+  return `${getBaseUrl()}${path}${qs ? `?${qs}` : ""}`;
 }
 
-async function request<T>(
-  method: Method,
-  url: string,
-  data?: unknown,
-  { auth = false, params, signal }: RequestOptions = {}
-): Promise<T> {
-  const headers: Record<string, string> = { Accept: "application/json" };
-  const { body, json } = toBody(data);
-  if (json) headers["Content-Type"] = "application/json"; // never set it for FormData
-
-  if (auth && tokens.access) headers.Authorization = `Bearer ${tokens.access}`;
-
-  const res = await fetch(buildUrl(url, params), {
-    method,
-    headers,
-    body,
-    signal,
-    // Required so the Django session cookie (guest cart session_id) is sent/stored.
-    // Backend needs CORS_ALLOW_CREDENTIALS=True and a specific CORS origin.
-    credentials: "include",
-  });
-
-  if (res.status === 204) return undefined as T;
-
+async function parseBody(res: Response): Promise<unknown> {
+  if (res.status === 204) return undefined;
   const text = await res.text();
-  const parsed = text ? safeJson(text) : null;
-
-  if (!res.ok) {
-    if (res.status === 401 && auth) tokens.clear();
-    throw new ApiError(res.status, parsed as ApiErrorBody | null);
-  }
-  return parsed as T;
-}
-
-function safeJson(text: string) {
+  if (!text) return undefined;
   try {
     return JSON.parse(text);
   } catch {
-    return null;
+    return text;
   }
 }
 
-export const api = {
-  get: <T>(url: string, opts?: RequestOptions) => request<T>("GET", url, undefined, opts),
-  post: <T>(url: string, data?: unknown, opts?: RequestOptions) => request<T>("POST", url, data, opts),
-  patch: <T>(url: string, data?: unknown, opts?: RequestOptions) => request<T>("PATCH", url, data, opts),
-  put: <T>(url: string, data?: unknown, opts?: RequestOptions) => request<T>("PUT", url, data, opts),
-  delete: <T = ApiMessage>(url: string, opts?: RequestOptions) => request<T>("DELETE", url, undefined, opts),
-};
+let refreshPromise: Promise<boolean> | null = null;
 
-/* ------------------------- CRUD factory (admin) -------------------- */
+/** One refresh at a time, even if several requests hit 401 together. */
+function refreshAccessToken(): Promise<boolean> {
+  const refresh = tokenStore.getRefresh();
+  if (!refresh) return Promise.resolve(false);
 
-function crud<T, P>(list: string, detail: (id: string) => string) {
-  const opts = { auth: true } as const;
-  return {
-    list: (signal?: AbortSignal) => api.get<T[]>(list, { ...opts, signal }),
-    create: (data: P) => api.post<ApiMessage<T>>(list, data, opts),
-    update: (id: string, data: Partial<P>) => api.patch<ApiMessage<T>>(detail(id), data, opts),
-    remove: (id: string) => api.delete<ApiMessage>(detail(id), opts),
-  };
+  refreshPromise ??= (async () => {
+    try {
+      const res = await fetch(buildUrl(authRoutes.refresh()), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ refresh }),
+      });
+      if (!res.ok) return false;
+      const data = (await res.json()) as Record<string, string | undefined>;
+      const access = data.access ?? data.access_token;
+      if (!access) return false;
+      tokenStore.set(access, data.refresh ?? data.refresh_token ?? refresh);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+
+  return refreshPromise;
 }
 
-/* ------------------------------ Auth ------------------------------- */
+export async function request<T>(method: HttpMethod, path: string, options: RequestOptions = {}): Promise<T> {
+  const { params, body, auth = false, signal, headers, init } = options;
 
+  const send = async (): Promise<Response> => {
+    const h = new Headers(headers);
+    h.set("Accept", "application/json");
+
+    let payload: BodyInit | undefined;
+    if (body instanceof FormData) {
+      payload = body; // the browser sets the multipart boundary itself
+    } else if (body !== undefined) {
+      h.set("Content-Type", "application/json");
+      payload = JSON.stringify(body);
+    }
+
+    if (auth) {
+      const token = tokenStore.getAccess();
+      if (token) h.set("Authorization", `Bearer ${token}`);
+    }
+
+    try {
+      return await fetch(buildUrl(path, params), {
+        credentials: "include", // guest cart/order session cookie
+        ...init,
+        method,
+        headers: h,
+        body: payload,
+        signal,
+      });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") throw error;
+      throw new ApiError(0, null, "Network error. Check your connection and try again.");
+    }
+  };
+
+  let res = await send();
+
+  if (res.status === 401 && auth && (await refreshAccessToken())) {
+    res = await send();
+  }
+
+  const data = await parseBody(res);
+
+  if (!res.ok) {
+    if (res.status === 401 && auth) {
+      tokenStore.clear();
+      unauthorizedHandler?.();
+    }
+    throw new ApiError(res.status, data);
+  }
+
+  return data as T;
+}
+
+/** Low-level helpers, if you ever need an endpoint that isn't wrapped below. */
+export const api = {
+  get: <T>(path: string, options?: RequestOptions) => request<T>("GET", path, options),
+  post: <T>(path: string, body?: unknown, options?: RequestOptions) => request<T>("POST", path, { ...options, body }),
+  patch: <T>(path: string, body?: unknown, options?: RequestOptions) => request<T>("PATCH", path, { ...options, body }),
+  delete: <T>(path: string, options?: RequestOptions) => request<T>("DELETE", path, options),
+};
+
+// ===========================================================================
+// Auth
+// ===========================================================================
 export const authApi = {
-  async login(payload: LoginPayload) {
-    const res = await api.post<LoginResponse>(API_ROUTES.AUTH.LOGIN, payload);
-    tokens.set(res.access_token, res.refresh_token);
+  /** Logs the admin in and stores the tokens. */
+  async login(input: LoginInput): Promise<LoginResponse> {
+    const res = await request<LoginResponse>("POST", authRoutes.login(), { body: input });
+    tokenStore.set(res.access_token, res.refresh_token);
     return res;
   },
   logout() {
-    tokens.clear();
+    tokenStore.clear();
   },
-  isLoggedIn: () => !!tokens.access,
-
-  admins: crud<User, UserPayload>(API_ROUTES.AUTH.ADMIN, API_ROUTES.AUTH.ADMIN_DETAIL),
-  suppliers: crud<Supplier, SupplierPayload>(API_ROUTES.AUTH.SUPPLIER, API_ROUTES.AUTH.SUPPLIER_DETAIL),
-  
-  forgotPassword: (email: string) =>
-    api.post<ApiMessage>(API_ROUTES.AUTH.FORGOT_PASSWORD, { email }),
-  verifyOtp: (email: string, otp: string) =>
-    api.post<ApiMessage>(API_ROUTES.AUTH.VERIFY_OTP, { email, otp }),
-  resetPassword: (email: string, otp: string, password: string) =>
-    api.post<ApiMessage>(API_ROUTES.AUTH.RESET_PASSWORD, { email, otp, new_password: password }),
+  isAuthenticated: () => Boolean(tokenStore.getAccess()),
+  // lib/api.ts, inside authApi (import ResetPasswordInput too)
+  requestPasswordOtp: (email: string) =>
+    request<ApiMessage>("POST", authRoutes.passwordOtp(), { body: { email } }),
+  verifyPasswordOtp: (email: string, otp: string) =>
+    request<{ reset_token: string }>("POST", authRoutes.passwordVerify(), { body: { email, otp } }),
+  resetPassword: (input: ResetPasswordInput) =>
+    request<ApiMessage>("POST", authRoutes.passwordReset(), { body: input }),
 };
 
-/* ------------------------------ Guest ------------------------------ */
+// ===========================================================================
+// Guest (storefront)
+// ===========================================================================
+type Opts = Pick<RequestOptions, "signal" | "init">;
 
 export const guestApi = {
-  categories: (signal?: AbortSignal) => api.get<Category[]>(API_ROUTES.GUEST.CATEGORIES, { signal }),
-  brands: (signal?: AbortSignal) => api.get<Brand[]>(API_ROUTES.GUEST.BRANDS, { signal }),
-  products: (signal?: AbortSignal) => api.get<Product[]>(API_ROUTES.GUEST.PRODUCTS, { signal }),
-  productVariants: (signal?: AbortSignal) =>
-    api.get<ProductVariant[]>(API_ROUTES.GUEST.PRODUCT_VARIANTS, { signal }),
-  cities: (signal?: AbortSignal) => api.get<City[]>(API_ROUTES.GUEST.CITY, { signal }),
-  info: (signal?: AbortSignal) => api.get<Info[]>(API_ROUTES.GUEST.INFO, { signal }),
-  sendInquiry: (data: InquiryPayload) => api.post<ApiMessage<Inquiry>>(API_ROUTES.GUEST.INQUIRY, data),
+  catalog: {
+    categories: (params?: CategoryListParams, opts?: Opts) =>
+      request<GuestCategory[]>("GET", guestRoutes.categories(), { params, ...opts }),
+
+    brands: (params?: BrandListParams, opts?: Opts) =>
+      request<GuestBrand[]>("GET", guestRoutes.brands(), { params, ...opts }),
+
+    cities: (opts?: Opts) => request<GuestCity[]>("GET", guestRoutes.cities(), opts),
+
+    /** Returns {} until the admin has created the store info. */
+    info: (opts?: Opts) => request<GuestStoreInfo | Record<string, never>>("GET", guestRoutes.info(), opts),
+
+    inquiryTypes: (opts?: Opts) => request<GuestInquiryType[]>("GET", guestRoutes.inquiryTypes(), opts),
+
+    products: (params?: ProductListParams, opts?: Opts) =>
+      request<Paginated<GuestProduct>>("GET", guestRoutes.products(), { params, ...opts }),
+
+    product: (id: UUID, opts?: Opts) => request<GuestProductDetail>("GET", guestRoutes.product(id), opts),
+
+    variants: (params?: ProductVariantListParams, opts?: Opts) =>
+      request<Paginated<GuestProductVariant>>("GET", guestRoutes.productVariants(), { params, ...opts }),
+  },
 
   cart: {
-    list: (signal?: AbortSignal) => api.get<CartItem[]>(API_ROUTES.GUEST.CART, { signal }),
-    add: (data: CartItemPayload) => api.post<ApiMessage<CartItem>>(API_ROUTES.GUEST.CART, data),
-    update: (id: string, data: Partial<CartItemPayload>) =>
-      api.patch<ApiMessage<CartItem>>(API_ROUTES.GUEST.CART_DETAIL(id), data),
-    remove: (id: string) => api.delete(API_ROUTES.GUEST.CART_DETAIL(id)),
+    /** Pass a city id to get delivery_fee and total as well. */
+    get: (cityId?: UUID, opts?: Opts) =>
+      request<Cart>("GET", guestRoutes.cart(), { params: { city: cityId }, ...opts }),
+
+    /** Adds a variant, or merges into its existing line. */
+    add: (input: AddToCartInput, opts?: Opts) =>
+      request<WriteResponse<CartItemRecord>>("POST", guestRoutes.cart(), { body: input, ...opts }),
+
+    updateQuantity: (lineId: UUID, input: UpdateCartLineInput, opts?: Opts) =>
+      request<WriteResponse<CartItemRecord>>("PATCH", guestRoutes.cartLine(lineId), { body: input, ...opts }),
+
+    remove: (lineId: UUID, opts?: Opts) => request<void>("DELETE", guestRoutes.cartLine(lineId), opts),
+  },
+
+  orders: {
+    place: (input: PlaceOrderInput, opts?: Opts) =>
+      request<WriteResponse<Order>>("POST", guestRoutes.orders(), { body: input, ...opts }),
+
+    /** Orders placed from this browser session. */
+    list: (opts?: Opts) => request<Order[]>("GET", guestRoutes.orders(), opts),
+
+    get: (id: UUID, opts?: Opts) => request<Order>("GET", guestRoutes.order(id), opts),
+  },
+
+  inquiries: {
+    submit: (input: InquiryInput, opts?: Opts) =>
+      request<ApiMessage>("POST", guestRoutes.inquiry(), { body: input, ...opts }),
   },
 };
 
-/* ---------------------------- Inventory ---------------------------- */
+// ===========================================================================
+// Admin (inventory)
+// ===========================================================================
+const readable = <T, P extends object>(routes: ResourceRoutes) => ({
+  list: (params?: P, opts?: Opts) =>
+    request<Paginated<T>>("GET", routes.list(), { auth: true, params, ...opts }),
+  get: (id: UUID, opts?: Opts) => request<T>("GET", routes.detail(id), { auth: true, ...opts }),
+});
 
-const I = API_ROUTES.INVENTORY;
+/** Pass FormData instead of the plain object when uploading an image. */
+const creatable = <T, C>(routes: ResourceRoutes) => ({
+  create: (input: C | FormData, opts?: Opts) =>
+    request<WriteResponse<T>>("POST", routes.list(), { auth: true, body: input, ...opts }),
+});
 
-export const inventoryApi = {
-  categories: crud<Category, CategoryPayload>(I.CATEGORY, I.CATEGORY_DETAIL),
-  brands: crud<Brand, BrandPayload>(I.BRAND, I.BRAND_DETAIL),
-  colors: crud<Color, ColorPayload>(I.COLOR, I.COLOR_DETAIL),
-  sizes: crud<Size, SizePayload>(I.SIZE, I.SIZE_DETAIL),
-  products: crud<Product, ProductPayload>(I.PRODUCT, I.PRODUCT_DETAIL),
-  productImages: crud<ProductImage, ProductImagePayload>(I.PRODUCT_IMAGE, I.PRODUCT_IMAGE_DETAIL),
-  productVariants: crud<ProductVariant, ProductVariantPayload>(I.PRODUCT_VARIANT, I.PRODUCT_VARIANT_DETAIL),
-  cities: crud<City, CityPayload>(I.CITY, I.CITY_DETAIL),
-  inquiries: crud<Inquiry, InquiryPayload>(I.INQUIRY, I.INQUIRY_DETAIL),
-  info: crud<Info, InfoPayload>(I.INFO, I.INFO_DETAIL),
+const updatable = <T, U>(routes: ResourceRoutes) => ({
+  update: (id: UUID, input: U | FormData, opts?: Opts) =>
+    request<WriteResponse<T>>("PATCH", routes.detail(id), { auth: true, body: input, ...opts }),
+});
+
+/** A 409 ApiError means the item is still in use. Deactivate it (is_active: false) instead. */
+const removable = (routes: ResourceRoutes) => ({
+  remove: (id: UUID, opts?: Opts) => request<ApiMessage>("DELETE", routes.detail(id), { auth: true, ...opts }),
+});
+
+export const adminApi = {
+  // lib/api.ts, inside adminApi (and add the three types to the import)
+  supplier: {
+    ...readable<AdminSupplier, SupplierAdminParams>(adminRoutes.supplier),
+    ...creatable<AdminSupplier, SupplierInput>(adminRoutes.supplier),
+    ...updatable<AdminSupplier, Partial<SupplierInput>>(adminRoutes.supplier),
+    ...removable(adminRoutes.supplier),
+  },
+  category: {
+    ...readable<AdminCategory, CategoryAdminParams>(adminRoutes.category),
+    ...creatable<AdminCategory, CategoryInput>(adminRoutes.category),
+    ...updatable<AdminCategory, Partial<CategoryInput>>(adminRoutes.category),
+    ...removable(adminRoutes.category),
+  },
+  brand: {
+    ...readable<AdminBrand, BrandAdminParams>(adminRoutes.brand),
+    ...creatable<AdminBrand, BrandInput>(adminRoutes.brand),
+    ...updatable<AdminBrand, Partial<BrandInput>>(adminRoutes.brand),
+    ...removable(adminRoutes.brand),
+  },
+  color: {
+    ...readable<AdminColor, ColorAdminParams>(adminRoutes.color),
+    ...creatable<AdminColor, ColorInput>(adminRoutes.color),
+    ...updatable<AdminColor, Partial<ColorInput>>(adminRoutes.color),
+    ...removable(adminRoutes.color),
+  },
+  size: {
+    ...readable<AdminSize, SizeAdminParams>(adminRoutes.size),
+    ...creatable<AdminSize, SizeInput>(adminRoutes.size),
+    ...updatable<AdminSize, Partial<SizeInput>>(adminRoutes.size),
+    ...removable(adminRoutes.size),
+  },
+  productImage: {
+    ...readable<AdminProductImage, ProductImageAdminParams>(adminRoutes.productImage),
+    ...creatable<AdminProductImage, ProductImageInput>(adminRoutes.productImage),
+    ...updatable<AdminProductImage, Partial<ProductImageInput>>(adminRoutes.productImage),
+    ...removable(adminRoutes.productImage),
+  },
+  product: {
+    ...readable<AdminProduct, ProductAdminParams>(adminRoutes.product),
+    ...creatable<AdminProduct, ProductInput>(adminRoutes.product),
+    ...updatable<AdminProduct, Partial<ProductInput>>(adminRoutes.product),
+    ...removable(adminRoutes.product),
+  },
+  productVariant: {
+    ...readable<AdminProductVariant, ProductVariantAdminParams>(adminRoutes.productVariant),
+    ...creatable<AdminProductVariant, ProductVariantInput>(adminRoutes.productVariant),
+    ...updatable<AdminProductVariant, Partial<ProductVariantInput>>(adminRoutes.productVariant),
+    ...removable(adminRoutes.productVariant),
+  },
+  city: {
+    ...readable<AdminCity, CityAdminParams>(adminRoutes.city),
+    ...creatable<AdminCity, CityInput>(adminRoutes.city),
+    ...updatable<AdminCity, Partial<CityInput>>(adminRoutes.city),
+    ...removable(adminRoutes.city),
+  },
+  inquiryType: {
+    ...readable<AdminInquiryType, InquiryTypeAdminParams>(adminRoutes.inquiryType),
+    ...creatable<AdminInquiryType, InquiryTypeInput>(adminRoutes.inquiryType),
+    ...updatable<AdminInquiryType, Partial<InquiryTypeInput>>(adminRoutes.inquiryType),
+    ...removable(adminRoutes.inquiryType),
+  },
+  /** Created by guests. Admin can read, archive (PATCH is_active) and delete. */
+  inquiry: {
+    ...readable<AdminInquiry, InquiryAdminParams>(adminRoutes.inquiry),
+    ...updatable<AdminInquiry, InquiryUpdateInput>(adminRoutes.inquiry),
+    ...removable(adminRoutes.inquiry),
+  },
+  /** Singleton store info: create once, then update. No delete. */
+  info: {
+    ...readable<AdminInfo, InfoAdminParams>(adminRoutes.info),
+    ...creatable<AdminInfo, InfoInput>(adminRoutes.info),
+    ...updatable<AdminInfo, Partial<InfoInput>>(adminRoutes.info),
+  },
 };
-
-export default api;

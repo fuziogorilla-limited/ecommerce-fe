@@ -1,78 +1,90 @@
-// lib/routes.ts
+/**
+ * lib/routes.ts
+ * Every backend endpoint path in one place. Paths are relative to NEXT_PUBLIC_API_BASE_URL,
+ * start with "/" and end with "/" (Django requires the trailing slash).
+ *
+ * The prefixes must match how your backend root urls.py includes each app, e.g.
+ *   path("guest/",     include("guest.urls")),
+ *   path("inventory/", include("inventory.urls")),
+ *   path("auth/",      include("authentication.urls")),
+ * If your URLs live under "/api/...", put "/api" in NEXT_PUBLIC_API_BASE_URL, not here.
+ */
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL;
+export const API_PREFIX = {
+  auth: "auth",
+  guest: "guest",
+  admin: "inventory",
+} as const;
 
-if (!API_BASE_URL) {
-  throw new Error("NEXT_PUBLIC_API_URL is not defined in your .env file");
-}
+const build = (prefix: string, ...parts: string[]) =>
+  `/${[prefix, ...parts].filter(Boolean).join("/")}/`;
 
-// Authentication endpoints
-const AUTH = {
-  LOGIN: `${API_BASE_URL}/auth/login/`,
+/** `list()` -> /prefix/name/   `detail(id)` -> /prefix/name/<id>/ */
+const resource = (prefix: string, name: string) => ({
+  list: () => build(prefix, name),
+  detail: (id: string) => build(prefix, name, id),
+});
 
-  ADMIN: `${API_BASE_URL}/auth/admin/`,
-  ADMIN_DETAIL: (id: string) => `${API_BASE_URL}/auth/admin/${id}/`,
+// ---------------------------------------------------------------------------
+// Auth (admin login)
+// TODO: confirm both paths against authentication/urls.py
+// ---------------------------------------------------------------------------
+export const authRoutes = {
+  login: () => build(API_PREFIX.auth, "login"),
+  /** SimpleJWT TokenRefreshView: POST { refresh } -> { access } */
+  refresh: () => build(API_PREFIX.auth, "token", "refresh"),
+  // lib/routes.ts, inside authRoutes
+  passwordOtp: () => build(API_PREFIX.auth, "password", "otp"),
+  passwordVerify: () => build(API_PREFIX.auth, "password", "verify"),
+  passwordReset: () => build(API_PREFIX.auth, "password", "reset"),
+} as const;
 
-  SUPPLIER: `${API_BASE_URL}/auth/supplier/`,
-  SUPPLIER_DETAIL: (id: string) => `${API_BASE_URL}/auth/supplier/${id}/`,
-  
-  FORGOT_PASSWORD: `${API_BASE_URL}/auth/forgot-password/`,
-  VERIFY_OTP: `${API_BASE_URL}/auth/verify-otp/`,
-  RESET_PASSWORD: `${API_BASE_URL}/auth/reset-password/`,
-};
+// ---------------------------------------------------------------------------
+// Guest (storefront): no login, session cookie
+// ---------------------------------------------------------------------------
+const g = API_PREFIX.guest;
 
+export const guestRoutes = {
+  // Catalog (GET only)
+  categories: () => build(g, "categories"),
+  brands: () => build(g, "brands"),
+  cities: () => build(g, "city"),
+  info: () => build(g, "info"),
+  inquiryTypes: () => build(g, "inquiry-types"),
+  products: () => build(g, "products"),
+  product: (id: string) => build(g, "products", id),
+  productVariants: () => build(g, "product-variants"),
 
-// Guest endpoints
-const GUEST = {
-  CART: `${API_BASE_URL}/guest/cart/`,
-  CART_DETAIL: (id: string) => `${API_BASE_URL}/guest/cart/${id}/`,
+  // Cart
+  cart: () => build(g, "cart"),
+  cartLine: (id: string) => build(g, "cart", id),
 
-  CATEGORIES: `${API_BASE_URL}/guest/categories/`,
-  INFO: `${API_BASE_URL}/guest/info/`,
-  PRODUCTS: `${API_BASE_URL}/guest/products/`,
-  BRANDS: `${API_BASE_URL}/guest/brands/`,
-  CITY: `${API_BASE_URL}/guest/city/`,
-  INQUIRY: `${API_BASE_URL}/guest/inquiry/`,
-  PRODUCT_VARIANTS: `${API_BASE_URL}/guest/product-variants/`,
-};
+  // Orders
+  orders: () => build(g, "order"),
+  order: (id: string) => build(g, "order", id),
 
-// Inventory / Admin endpoints
-const INVENTORY = {
-  CATEGORY: `${API_BASE_URL}/inventory/category/`,
-  CATEGORY_DETAIL: (id: string) => `${API_BASE_URL}/inventory/category/${id}/`,
+  // Inquiries (POST only)
+  inquiry: () => build(g, "inquiry"),
+} as const;
 
-  BRAND: `${API_BASE_URL}/inventory/brand/`,
-  BRAND_DETAIL: (id: string) => `${API_BASE_URL}/inventory/brand/${id}/`,
+// ---------------------------------------------------------------------------
+// Admin (inventory): JWT, staff only
+// ---------------------------------------------------------------------------
+const a = API_PREFIX.admin;
 
-  COLOR: `${API_BASE_URL}/inventory/color/`,
-  COLOR_DETAIL: (id: string) => `${API_BASE_URL}/inventory/color/${id}/`,
+export const adminRoutes = {
+  category: resource(a, "category"),
+  brand: resource(a, "brand"),
+  color: resource(a, "color"),
+  size: resource(a, "size"),
+  productImage: resource(a, "product-image"),
+  product: resource(a, "product"),
+  productVariant: resource(a, "product-variant"),
+  city: resource(a, "city"),
+  inquiryType: resource(a, "inquiry-type"),
+  inquiry: resource(a, "inquiry"),
+  info: resource(a, "info"),
+  supplier: resource(API_PREFIX.auth, "supplier"),
+} as const;
 
-  SIZE: `${API_BASE_URL}/inventory/size/`,
-  SIZE_DETAIL: (id: string) => `${API_BASE_URL}/inventory/size/${id}/`,
-
-  PRODUCT: `${API_BASE_URL}/inventory/product/`,
-  PRODUCT_DETAIL: (id: string) => `${API_BASE_URL}/inventory/product/${id}/`,
-
-  PRODUCT_IMAGE: `${API_BASE_URL}/inventory/product-image/`,
-  PRODUCT_IMAGE_DETAIL: (id: string) => `${API_BASE_URL}/inventory/product-image/${id}/`,
-
-  PRODUCT_VARIANT: `${API_BASE_URL}/inventory/product-variant/`,
-  PRODUCT_VARIANT_DETAIL: (id: string) => `${API_BASE_URL}/inventory/product-variant/${id}/`,
-
-  CITY: `${API_BASE_URL}/inventory/city/`,
-  CITY_DETAIL: (id: string) => `${API_BASE_URL}/inventory/city/${id}/`,
-
-  INQUIRY: `${API_BASE_URL}/inventory/inquiry/`,
-  INQUIRY_DETAIL: (id: string) => `${API_BASE_URL}/inventory/inquiry/${id}/`,
-
-  INFO: `${API_BASE_URL}/inventory/info/`,
-  INFO_DETAIL: (id: string) => `${API_BASE_URL}/inventory/info/${id}/`,
-};
-
-const API_ROUTES = {
-  AUTH,
-  GUEST,
-  INVENTORY,
-};
-
-export default API_ROUTES;
+export type ResourceRoutes = ReturnType<typeof resource>;

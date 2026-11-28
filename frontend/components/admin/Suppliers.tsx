@@ -3,20 +3,20 @@
 // components/admin/Suppliers.tsx
 // Supplier directory: add, edit and remove the companies you buy from.
 
-import { authApi } from "@/lib/api";
-import { useAdminCrud } from "@/hooks/useProducts";
+import { adminApi } from "@/lib/api";
+import { useAdminCrud } from "@/hooks/useAdmin";
 import CrudPanel, { type ColumnDef, type FieldDef } from "@/components/admin/CrudPanel";
 import { PageHeader, fmtDate } from "@/components/admin/ui";
-import type { Supplier, SupplierPayload } from "@/types/products";
+import type { AdminSupplier, SupplierInput } from "@/types/admin";
 
 const fields: FieldDef[] = [
-  { name: "company", label: "Company", type: "text", required: true, placeholder: "e.g. Sunrise Solar Ltd" },
-  { name: "name", label: "Contact person", type: "text", required: true, placeholder: "e.g. Jane Wanjiru" },
+  { name: "company", label: "Company", type: "text", required: true, maxLength: 255, placeholder: "e.g. Sunrise Solar Ltd" },
+  { name: "name", label: "Contact person", type: "text", required: true, maxLength: 150, placeholder: "e.g. Jane Wanjiru" },
   { name: "email", label: "Email", type: "text", required: true, placeholder: "sales@supplier.com", half: true },
-  { name: "phone_number", label: "Phone number", type: "text", required: true, placeholder: "+254 700 000 000", half: true },
+  { name: "phone_number", label: "Phone number", type: "text", required: true, maxLength: 20, placeholder: "+254 700 000 000", half: true },
 ];
 
-const columns: ColumnDef<Supplier>[] = [
+const columns: ColumnDef<AdminSupplier>[] = [
   {
     header: "Supplier",
     cell: (s) => (
@@ -43,7 +43,7 @@ const columns: ColumnDef<Supplier>[] = [
 ];
 
 export default function Suppliers() {
-  const suppliers = useAdminCrud<Supplier, SupplierPayload>(authApi.suppliers);
+  const suppliers = useAdminCrud<AdminSupplier, SupplierInput>(adminApi.supplier);
 
   return (
     <>

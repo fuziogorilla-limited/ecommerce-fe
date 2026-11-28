@@ -3,7 +3,7 @@
 // components/store/Cart.tsx
 import Link from "next/link";
 import { useMemo } from "react";
-import { useCart, useProducts } from "@/hooks/useProducts";
+import { useCart, useProducts } from "@/hooks/useApi";
 import { formatKES } from "@/lib/site";
 import type { CartItem, ProductCard, ProductVariant } from "@/types/products";
 
