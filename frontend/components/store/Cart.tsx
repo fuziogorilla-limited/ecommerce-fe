@@ -1,48 +1,32 @@
 "use client";
 
 // components/store/Cart.tsx
+// Every line, price and total here is computed by the backend (GET /guest/cart/).
+// After each change the cart is re-fetched, so what you see is what checkout will charge.
 import Link from "next/link";
-import { useMemo } from "react";
-import { useCart, useProducts } from "@/hooks/useApi";
-import { formatKES } from "@/lib/site";
-import type { CartItem, ProductCard, ProductVariant } from "@/types/products";
+import { useState } from "react";
+import { useCart } from "@/hooks/useGuest";
+import { toApiError } from "@/hooks/useApi";
+import { formatMoney, mediaUrl } from "@/lib/site";
 
 // eslint-disable-next-line @next/next/no-img-element
 const Img = (props: React.ImgHTMLAttributes<HTMLImageElement>) => <img loading="lazy" alt="" {...props} />;
 
-function nameOf(x: unknown): string | null {
-  return x && typeof x === "object" && "name" in x ? String((x as { name: unknown }).name) : null;
-}
-
-interface Line {
-  item: CartItem;
-  variant: ProductVariant | null;
-  product: ProductCard | null;
-  unitPrice: number;
-}
-
 export default function Cart() {
   const cart = useCart();
-  const { products, loading: productsLoading } = useProducts();
+  // Problems from a single action, shown on the line they belong to, e.g. "only 2 left in stock".
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
 
-  const lines = useMemo<Line[]>(() => {
-    const index = new Map<string, { variant: ProductVariant; product: ProductCard }>();
-    products.forEach((p) => p.variants.forEach((v) => index.set(v.id, { variant: v, product: p })));
+  async function run(lineId: string, action: () => Promise<unknown>) {
+    setRowErrors((e) => ({ ...e, [lineId]: "" }));
+    try {
+      await action();
+    } catch (err) {
+      setRowErrors((e) => ({ ...e, [lineId]: toApiError(err).message }));
+    }
+  }
 
-    return cart.items.map((item) => {
-      const vid = typeof item.product_variant === "string" ? item.product_variant : item.product_variant.id;
-      const hit = index.get(vid);
-      return {
-        item,
-        variant: hit?.variant ?? null,
-        product: hit?.product ?? null,
-        unitPrice: hit ? Number(hit.variant.selling_price) : 0,
-      };
-    });
-  }, [cart.items, products]);
-
-  const subtotal = lines.reduce((sum, l) => sum + l.unitPrice * l.item.quantity, 0);
-  const loading = cart.loading || productsLoading;
+  const { items } = cart;
 
   return (
     <section className="section">
@@ -52,19 +36,20 @@ export default function Cart() {
           <h1 className="heading-1">Your cart</h1>
         </div>
 
-        {cart.error && (
-          <p role="alert" className="text-body mb-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 !text-red-800">
-            {cart.error}
-          </p>
-        )}
-
-        {loading ? (
+        {cart.error && !cart.cart ? (
+          <div className="card flex flex-col items-start gap-3 p-6">
+            <p className="text-body">{cart.error.message}</p>
+            <button onClick={() => cart.refetch()} className="btn-outline btn-sm">
+              Try again
+            </button>
+          </div>
+        ) : cart.initialLoading || (!cart.cart && !cart.error) ? (
           <div className="space-y-4">
             {Array.from({ length: 3 }).map((_, i) => (
               <div key={i} className="skeleton h-28" />
             ))}
           </div>
-        ) : lines.length === 0 ? (
+        ) : items.length === 0 ? (
           <div className="card flex flex-col items-start gap-3 p-6">
             <p className="text-body">Your cart is empty.</p>
             <Link href="/products" className="btn-secondary btn-sm">
@@ -75,21 +60,21 @@ export default function Cart() {
           <div className="grid gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:gap-10">
             {/* Items */}
             <ul className="space-y-4">
-              {lines.map(({ item, variant, product, unitPrice }) => {
-                const stock = variant?.quantity ?? item.quantity;
-                const label = [nameOf(variant?.color), nameOf(variant?.size)].filter(Boolean).join(" / ");
+              {items.map((line) => {
+                const { variant } = line;
+                const image = mediaUrl(line.product_image);
+                const label = [variant.color_name, variant.size_name].filter(Boolean).join(" / ");
+                const min = variant.moq ?? 1;
+                const href = `/products/${variant.product}`;
 
                 return (
-                  <li key={item.id} className="card flex gap-4 p-4 sm:p-5">
-                    <Link
-                      href={product ? `/products/${product.id}` : "/products"}
-                      className="block size-20 shrink-0 overflow-hidden rounded-lg bg-secondary-soft sm:size-24"
-                    >
-                      {product?.image_url ? (
-                        <Img src={product.image_url} alt={product.name} className="size-full object-cover" />
+                  <li key={line.id} className="card flex gap-4 p-4 sm:p-5">
+                    <Link href={href} className="block size-20 shrink-0 overflow-hidden rounded-lg bg-secondary-soft sm:size-24">
+                      {image ? (
+                        <Img src={image} alt={line.product_name} className="size-full object-cover" />
                       ) : (
                         <div className="flex size-full items-center justify-center font-heading text-3xl font-bold text-secondary/25">
-                          {product?.name.charAt(0) ?? "?"}
+                          {line.product_name.charAt(0)}
                         </div>
                       )}
                     </Link>
@@ -97,32 +82,42 @@ export default function Cart() {
                     <div className="flex flex-1 flex-col gap-3">
                       <div className="flex items-start justify-between gap-3">
                         <div className="space-y-0.5">
-                          <h3 className="heading-3">{product?.name ?? "Unavailable product"}</h3>
+                          <h3 className="heading-3">{line.product_name}</h3>
                           {label && <p className="text-small">{label}</p>}
-                          {variant?.description && <p className="text-small line-clamp-1">{variant.description}</p>}
+                          {variant.description && <p className="text-small line-clamp-1">{variant.description}</p>}
+                          <p className="text-small">
+                            {formatMoney(variant.final_unit_price)} each
+                            {variant.moq ? ` · minimum order ${variant.moq}` : ""}
+                          </p>
                         </div>
-                        <p className="font-semibold">{formatKES(unitPrice * item.quantity)}</p>
+                        <p className="font-semibold">{formatMoney(line.line_total)}</p>
                       </div>
+
+                      {(line.issue || rowErrors[line.id]) && (
+                        <p role="alert" className="text-[12px] text-red-700">
+                          {rowErrors[line.id] || line.issue}
+                        </p>
+                      )}
 
                       <div className="mt-auto flex items-center justify-between gap-3">
                         <div className="flex items-center rounded-full border border-line">
                           <button
                             type="button"
                             aria-label="Decrease quantity"
-                            disabled={cart.busy || item.quantity <= 1}
-                            onClick={() => cart.update(item.id, item.quantity - 1)}
+                            disabled={cart.mutating || line.quantity <= min}
+                            onClick={() => run(line.id, () => cart.updateQuantity(line.id, line.quantity - 1))}
                             className="size-9 text-base disabled:opacity-40"
                           >
                             −
                           </button>
                           <span className="w-8 text-center text-xs font-medium" aria-live="polite">
-                            {item.quantity}
+                            {line.quantity}
                           </span>
                           <button
                             type="button"
                             aria-label="Increase quantity"
-                            disabled={cart.busy || item.quantity >= stock}
-                            onClick={() => cart.update(item.id, item.quantity + 1)}
+                            disabled={cart.mutating}
+                            onClick={() => run(line.id, () => cart.updateQuantity(line.id, line.quantity + 1))}
                             className="size-9 text-base disabled:opacity-40"
                           >
                             +
@@ -131,8 +126,8 @@ export default function Cart() {
 
                         <button
                           type="button"
-                          disabled={cart.busy}
-                          onClick={() => cart.remove(item.id)}
+                          disabled={cart.mutating}
+                          onClick={() => run(line.id, () => cart.remove(line.id))}
                           className="btn-ghost btn-sm"
                         >
                           Remove
@@ -148,13 +143,26 @@ export default function Cart() {
             <aside className="card h-fit space-y-4 p-5 sm:p-6 lg:sticky lg:top-28">
               <h2 className="heading-2">Order summary</h2>
               <div className="flex items-center justify-between text-sm">
-                <span className="text-muted">Items ({cart.count})</span>
-                <span className="font-semibold">{formatKES(subtotal)}</span>
+                <span className="text-muted">Items ({cart.itemCount})</span>
+                <span className="font-semibold">{formatMoney(cart.itemsTotal)}</span>
               </div>
               <p className="text-small">Delivery is calculated at checkout.</p>
-              <Link href="/checkout" className="btn-primary w-full">
-                Checkout
-              </Link>
+
+              {cart.hasIssues && (
+                <p role="alert" className="text-small !text-red-700">
+                  Fix the highlighted items to continue.
+                </p>
+              )}
+
+              {cart.canCheckout ? (
+                <Link href="/checkout" className="btn-primary w-full">
+                  Checkout
+                </Link>
+              ) : (
+                <button type="button" disabled className="btn-primary w-full">
+                  Checkout
+                </button>
+              )}
               <Link href="/products" className="btn-outline w-full">
                 Continue shopping
               </Link>

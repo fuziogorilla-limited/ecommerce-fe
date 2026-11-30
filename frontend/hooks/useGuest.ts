@@ -20,6 +20,7 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { ApiError, guestApi } from "@/lib/api";
 import { isAbortError, toApiError, useMutation, useQuery } from "@/hooks/useApi";
+import { formatHours } from "@/lib/site";
 import type { Paginated, UUID } from "@/types/common";
 import type {
   BrandListParams,
@@ -50,11 +51,94 @@ export const useCities = () => useQuery((signal) => guestApi.catalog.cities({ si
 export const useInquiryTypes = () =>
   useQuery((signal) => guestApi.catalog.inquiryTypes({ signal }), "inquiry-types");
 
-/** `info` is null until the admin has created the store info (the API returns {}). */
+// ---------------------------------------------------------------------------
+// Store info: ONE request shared by Header, Footer, Home and Contact (same pattern as the cart)
+// ---------------------------------------------------------------------------
+interface InfoState {
+  info: GuestStoreInfo | null;
+  loading: boolean;
+  loaded: boolean;
+  error: ApiError | null;
+}
+
+const INITIAL_INFO_STATE: InfoState = { info: null, loading: false, loaded: false, error: null };
+let infoState = INITIAL_INFO_STATE;
+const infoListeners = new Set<() => void>();
+
+function setInfoState(patch: Partial<InfoState>) {
+  infoState = { ...infoState, ...patch };
+  infoListeners.forEach((l) => l());
+}
+
+const subscribeInfo = (listener: () => void) => {
+  infoListeners.add(listener);
+  return () => {
+    infoListeners.delete(listener);
+  };
+};
+const getInfoSnapshot = () => infoState;
+const getInfoServerSnapshot = () => INITIAL_INFO_STATE;
+
+
+/** `"x" in data` can't rule out Record<string, never>, so narrow with a guard. */
+function isStoreInfo(data: GuestStoreInfo | Record<string, never> | null | undefined): data is GuestStoreInfo {
+  return Boolean(data) && typeof (data as GuestStoreInfo).phone_number === "string";
+}
+async function loadInfo(force = false): Promise<void> {
+  if (infoState.loading || (infoState.loaded && !force)) return;
+  setInfoState({ loading: true, error: null });
+  try {
+    const data = await guestApi.catalog.info();
+    // The API returns {} until the admin has saved the business info.
+    setInfoState({ info: isStoreInfo(data) && "phone_number" in data ? data : null, loaded: true, loading: false });
+  } catch (e) {
+    setInfoState({ error: toApiError(e), loading: false });
+  }
+}
+
+/** `info` is null until the admin has created the store info in Configurations. */
 export function useStoreInfo() {
-  const q = useQuery((signal) => guestApi.catalog.info({ signal }), "info");
-  const info: GuestStoreInfo | null = q.data && "phone_number" in q.data ? q.data : null;
-  return { ...q, info };
+  const s = useSyncExternalStore(subscribeInfo, getInfoSnapshot, getInfoServerSnapshot);
+  useEffect(() => {
+    void loadInfo();
+  }, []);
+  const refetch = useCallback(() => loadInfo(true), []);
+  return { info: s.info, loading: s.loading || (!s.loaded && !s.error), error: s.error, refetch };
+}
+
+/** Local Kenyan numbers (0712 345 678) become international (254712345678), which wa.me requires. */
+function whatsappDigits(raw: string): string {
+  const d = raw.replace(/\D/g, "");
+  return /^0\d{9}$/.test(d) ? `254${d.slice(1)}` : d;
+}
+
+/**
+ * Contact details for the storefront, read from the business info the admin saves in
+ * Configurations (phone, WhatsApp, email, opening hours). Values are "" until that exists, so
+ * render links conditionally (phone && ...). `wa(message)` builds a ready-to-send WhatsApp link,
+ * and falls back to /contact when no WhatsApp number has been saved.
+ */
+export function useContactInfo() {
+  const { info, loading, error, refetch } = useStoreInfo();
+
+  return useMemo(() => {
+    const phone = info?.phone_number?.trim() ?? "";
+    const email = info?.email?.trim() ?? "";
+    const whatsapp = whatsappDigits(info?.whatsapp_number ?? "");
+    return {
+      phone,
+      phoneHref: phone ? `tel:${phone.replace(/[^\d+]/g, "")}` : "",
+      email,
+      emailHref: email ? `mailto:${email}` : "",
+      whatsapp,
+      hasWhatsApp: whatsapp !== "",
+      wa: (message: string) => (whatsapp ? `https://wa.me/${whatsapp}?text=${encodeURIComponent(message)}` : "/contact"),
+      hours: formatHours(info?.working_hrs),
+      loading,
+      error,
+      refetch,
+    };
+  }, [info, loading, error, refetch]);
 }
 
 function pageInfo<T>(data: Paginated<T> | undefined) {

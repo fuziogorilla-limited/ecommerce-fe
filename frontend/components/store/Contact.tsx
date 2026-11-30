@@ -1,72 +1,70 @@
 "use client";
 
 // components/store/Contact.tsx
-import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
-import { useContactInfo, useSendInquiry } from "@/hooks/useApi";
-import { SITE } from "@/lib/site";
+import { useState, type ChangeEvent, type FormEvent } from "react";
+import { useContactInfo, useInquiryTypes, useSubmitInquiry } from "@/hooks/useGuest";
 
-/** `value` is what the API stores; `hint` explains the category once it's chosen. */
-const ENQUIRY_TYPES: { value: string; hint?: string }[] = [
-  { value: "Energy / Solar", hint: "Solar PV, batteries, inverters, BESS, electrical equipment and related solutions." },
-  { value: "Machinery & Equipment", hint: "Industrial, construction, agricultural, workshop and other business equipment." },
-  { value: "Industrial Supplies", hint: "PPE, workwear, packaging, cleaning, maintenance, electrical and workplace essentials." },
-  { value: "Installation / Technical Support", hint: "Installation, setup and technical support for applicable equipment and solutions." },
-  { value: "Bulk Order" },
-  { value: "Project Enquiry" },
-  { value: "Other" },
-];
+type FormState = {
+  name: string;
+  phone_number: string;
+  email: string;
+  company: string;
+  enquiry_type: string;
+  message: string;
+};
 
-const EMPTY = { name: "", phone_number: "", email: "", company: "", enquiry_type: "", message: "" };
+const EMPTY_FORM: FormState = {
+  name: "",
+  phone_number: "",
+  email: "",
+  company: "",
+  enquiry_type: "",
+  message: "",
+};
 
-function ContactRow({ label, value, href }: { label: string; value: string; href: string }) {
+function FieldError({ message }: { message?: string }) {
+  if (!message) return null;
   return (
-    <a href={href} className="flex items-center justify-between gap-4 px-5 py-4 transition-colors hover:bg-secondary-soft">
-      <span className="text-small">{label}</span>
-      <span className="break-all text-right text-[13px] font-medium">{value}</span>
-    </a>
+    <p role="alert" className="mt-1 text-[11px] text-red-700">
+      {message}
+    </p>
   );
 }
 
 export default function Contact() {
-  const { phone, phoneHref, email, emailHref, wa, hours } = useContactInfo();
-  const { send, sending, error } = useSendInquiry();
-  const [form, setForm] = useState(EMPTY);
-  const [submitted, setSubmitted] = useState<{ name: string } | null>(null);
-  const thanksRef = useRef<HTMLDivElement>(null);
+  const contact = useContactInfo();
+  const types = useInquiryTypes();
+  const { submit, sent, message: successMessage, pending, error, fieldErrors, reset } = useSubmitInquiry();
 
-  // move focus to the confirmation so screen-reader users hear it
-  useEffect(() => {
-    if (submitted) thanksRef.current?.focus();
-  }, [submitted]);
+  const [form, setForm] = useState<FormState>(EMPTY_FORM);
 
   const set =
-    (k: keyof typeof EMPTY) =>
-    (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
-      setForm((f) => ({ ...f, [k]: e.target.value }));
+    (key: keyof FormState) =>
+    (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
+      setForm((f) => ({ ...f, [key]: e.target.value }));
 
-  const selectedType = ENQUIRY_TYPES.find((t) => t.value === form.enquiry_type);
-
-  async function onSubmit(e: React.FormEvent) {
+  async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const ok = await send({
-      name: form.name.trim(),
-      phone_number: form.phone_number.trim(),
-      email: form.email.trim(),
-      company: form.company.trim() || undefined,
-      enquiry_type: form.enquiry_type,
-      message: form.message.trim(),
-    });
-    if (ok) {
-      setSubmitted({ name: form.name.trim().split(" ")[0] || "there" });
-      setForm(EMPTY);
+    try {
+      await submit({
+        name: form.name.trim(),
+        phone_number: form.phone_number.trim(),
+        email: form.email.trim() || null,
+        company: form.company.trim() || undefined,
+        enquiry_type: form.enquiry_type,
+        message: form.message.trim(),
+      });
+      setForm(EMPTY_FORM);
+    } catch {
+      /* stored in `error` / `fieldErrors` and shown below */
     }
   }
 
-  const enquireLink = wa("Hello Fuzio Gorilla, I would like to enquire about your products and services.");
-  const quoteLink = wa(
-    "Hello Fuzio Gorilla, I would like to request a quote.\n\nProduct / equipment / project needed:\nQuantity or specification:\nDelivery location:"
-  );
+  const inquiryTypes = types.data ?? [];
+  const typesLoading = types.loading && inquiryTypes.length === 0;
+  // Errors with no matching field (throttled, network, ...) show above the button.
+  const generalError = error && Object.keys(fieldErrors).length === 0 ? error.message : null;
+  const hasDetails = contact.phone || contact.email || contact.hours.length > 0 || contact.hasWhatsApp;
 
   return (
     <>
@@ -81,172 +79,214 @@ export default function Contact() {
         </p>
       </section>
 
-      <section className="container-page pb-16 sm:pb-24">
-        <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-14 xl:grid-cols-[minmax(0,1fr)_24rem]">
-          {/* Form (second on mobile, so the quick channels come first) */}
-          <div className="order-2 lg:order-1">
-            {submitted ? (
-              <div
-                ref={thanksRef}
-                tabIndex={-1}
-                role="status"
-                className="card space-y-5 p-6 outline-none sm:p-10"
-              >
-                <span className="flex size-12 items-center justify-center rounded-full bg-tertiary text-secondary">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="size-6">
-                    <path d="m5 12 5 5 9-10" />
-                  </svg>
-                </span>
-                <div className="space-y-2">
-                  <h2 className="heading-1">Thank you, {submitted.name}.</h2>
-                  <p className="text-lead max-w-md">
-                    Your enquiry has been sent and our team will be in touch. For anything urgent, WhatsApp or a call
-                    is quickest.
-                  </p>
-                </div>
-                <div className="flex flex-col gap-3 sm:flex-row">
-                  <button type="button" onClick={() => setSubmitted(null)} className="btn-outline btn-sm">
-                    Send another enquiry
-                  </button>
-                  <Link href="/products" className="btn-secondary btn-sm">
-                    Browse products
-                  </Link>
-                </div>
+      <section className="section pt-0 sm:pt-0 lg:pt-0">
+        <div className="container-page grid gap-8 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,0.7fr)] lg:gap-14">
+          {/* Form */}
+          <div className="card p-5 sm:p-8">
+            {sent ? (
+              <div className="space-y-4 py-6" role="status">
+                <h2 className="heading-2">Message sent</h2>
+                <p className="text-body max-w-md">
+                  {successMessage || "Thank you. We have your enquiry and will get back to you shortly."}
+                </p>
+                <button type="button" onClick={reset} className="btn-outline btn-sm">
+                  Send another enquiry
+                </button>
               </div>
             ) : (
-              <form onSubmit={onSubmit} className="card space-y-6 p-5 sm:p-8">
-                <h2 className="heading-2">Send an enquiry</h2>
-
-                <fieldset>
-                  <legend className="label">What do you need help with?</legend>
-                  <div className="flex flex-wrap gap-2">
-                    {ENQUIRY_TYPES.map((t) => (
-                      <label key={t.value} className="cursor-pointer">
-                        <input
-                          type="radio"
-                          name="enquiry_type"
-                          value={t.value}
-                          required
-                          checked={form.enquiry_type === t.value}
-                          onChange={set("enquiry_type")}
-                          className="peer sr-only"
-                        />
-                        <span className="chip transition-colors hover:border-secondary peer-checked:border-secondary peer-checked:bg-secondary peer-checked:text-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-tertiary">
-                          {t.value}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                  {selectedType?.hint && <p className="text-body mt-3">{selectedType.hint}</p>}
-                </fieldset>
-
-                <div>
-                  <label htmlFor="message" className="label">
-                    Tell us about the job
-                  </label>
-                  <textarea
-                    id="message"
-                    required
-                    rows={5}
-                    className="input resize-y"
-                    placeholder="The product or equipment, the quantity or specification, and where it's going."
-                    value={form.message}
-                    onChange={set("message")}
-                  />
+              <form onSubmit={onSubmit} noValidate className="space-y-5">
+                <div className="space-y-1">
+                  <h2 className="heading-2">Send an enquiry</h2>
+                  <p className="text-small">Fields marked * are required.</p>
                 </div>
 
                 <div className="grid gap-5 sm:grid-cols-2">
                   <div>
-                    <label htmlFor="name" className="label">Name</label>
-                    <input id="name" required className="input" value={form.name} onChange={set("name")} autoComplete="name" />
-                  </div>
-                  <div>
-                    <label htmlFor="phone" className="label">Phone</label>
+                    <label htmlFor="name" className="label">
+                      Full name *
+                    </label>
                     <input
-                      id="phone"
-                      required
-                      type="tel"
+                      id="name"
                       className="input"
-                      placeholder="+254 700 000 000"
-                      value={form.phone_number}
-                      onChange={set("phone_number")}
-                      autoComplete="tel"
+                      autoComplete="name"
+                      maxLength={50}
+                      value={form.name}
+                      onChange={set("name")}
+                      aria-invalid={Boolean(fieldErrors.name)}
                     />
-                  </div>
-                  <div>
-                    <label htmlFor="email" className="label">Email</label>
-                    <input id="email" required type="email" className="input" value={form.email} onChange={set("email")} autoComplete="email" />
+                    <FieldError message={fieldErrors.name} />
                   </div>
                   <div>
                     <label htmlFor="company" className="label">
-                      Company <span className="font-normal normal-case tracking-normal text-muted">(optional)</span>
+                      Company
                     </label>
-                    <input id="company" className="input" value={form.company} onChange={set("company")} autoComplete="organization" />
+                    <input
+                      id="company"
+                      className="input"
+                      autoComplete="organization"
+                      maxLength={100}
+                      value={form.company}
+                      onChange={set("company")}
+                      aria-invalid={Boolean(fieldErrors.company)}
+                    />
+                    <FieldError message={fieldErrors.company} />
                   </div>
                 </div>
 
-                {error && (
-                  <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-800">
-                    {error}
+                <div className="grid gap-5 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="phone_number" className="label">
+                      Phone *
+                    </label>
+                    <input
+                      id="phone_number"
+                      type="tel"
+                      className="input"
+                      autoComplete="tel"
+                      maxLength={20}
+                      placeholder="0712 345 678"
+                      value={form.phone_number}
+                      onChange={set("phone_number")}
+                      aria-invalid={Boolean(fieldErrors.phone_number)}
+                    />
+                    <FieldError message={fieldErrors.phone_number} />
+                  </div>
+                  <div>
+                    <label htmlFor="email" className="label">
+                      Email
+                    </label>
+                    <input
+                      id="email"
+                      type="email"
+                      className="input"
+                      autoComplete="email"
+                      value={form.email}
+                      onChange={set("email")}
+                      aria-invalid={Boolean(fieldErrors.email)}
+                    />
+                    <FieldError message={fieldErrors.email} />
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="enquiry_type" className="label">
+                    What is your enquiry about? *
+                  </label>
+                  <select
+                    id="enquiry_type"
+                    className="input"
+                    value={form.enquiry_type}
+                    onChange={set("enquiry_type")}
+                    disabled={typesLoading}
+                    aria-invalid={Boolean(fieldErrors.enquiry_type)}
+                  >
+                    <option value="">{typesLoading ? "Loading…" : "Select an enquiry type"}</option>
+                    {inquiryTypes.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                  <FieldError message={fieldErrors.enquiry_type} />
+                  {types.error && (
+                    <p className="mt-1 text-[11px] text-red-700">
+                      Couldn&apos;t load enquiry types.{" "}
+                      <button type="button" onClick={types.refetch} className="underline">
+                        Try again
+                      </button>
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label htmlFor="message" className="label">
+                    Message *
+                  </label>
+                  <textarea
+                    id="message"
+                    rows={5}
+                    className="input resize-none"
+                    placeholder="Tell us the product, quantity or specification, and where it's going."
+                    value={form.message}
+                    onChange={set("message")}
+                    aria-invalid={Boolean(fieldErrors.message)}
+                  />
+                  <FieldError message={fieldErrors.message} />
+                </div>
+
+                {generalError && (
+                  <p role="alert" className="rounded-lg bg-red-50 px-3.5 py-2.5 text-[13px] text-red-700">
+                    {error?.isThrottled
+                      ? "You've sent a few enquiries already. Please try again later."
+                      : generalError}
                   </p>
                 )}
 
-                <div className="space-y-3">
-                  <button type="submit" disabled={sending} className="btn-secondary w-full sm:w-auto">
-                    {sending ? "Sending…" : "Send enquiry"}
-                  </button>
-                  <p className="text-small">
-                    By submitting this form, you&apos;re requesting that {SITE.name} contacts you regarding your enquiry.
-                  </p>
-                </div>
+                <button type="submit" disabled={pending} className="btn-primary w-full sm:w-auto">
+                  {pending ? "Sending…" : "Send enquiry"}
+                </button>
               </form>
             )}
           </div>
 
-          {/* Quick channels */}
-          <aside className="order-1 space-y-4 lg:order-2 lg:sticky lg:top-24 lg:self-start">
-            <div className="space-y-4 rounded-2xl bg-tertiary p-6 text-secondary">
-              <div className="space-y-1.5">
-                <h2 className="heading-2">Fastest response</h2>
-                <p className="text-[13px] leading-relaxed text-secondary/80">
-                  Chat with us on WhatsApp. Send a product name, specification, quantity, project details or even a
-                  photo.
-                </p>
-              </div>
-              <div className="flex flex-col gap-2">
-                <a href={enquireLink} target="_blank" rel="noopener noreferrer" className="btn-secondary w-full">
-                  Chat on WhatsApp
-                </a>
-                <a href={quoteLink} target="_blank" rel="noopener noreferrer" className="btn-outline w-full !border-secondary/40">
-                  Request a quote
-                </a>
-              </div>
-            </div>
+          {/* Business details (from the info saved in Configurations) */}
+          <aside className="space-y-6 lg:pt-2">
+            <h2 className="heading-2">Prefer to talk?</h2>
 
-            <div className="card divide-y divide-line overflow-hidden">
-              <ContactRow label="Call" value={phone} href={phoneHref} />
-              <ContactRow label="Email" value={email} href={emailHref} />
-
-              <div className="space-y-3 px-5 py-4">
-                <h3 className="heading-3">Working hours</h3>
-                <ul className="space-y-1.5 text-[13px]">
-                  {hours.map((h) => (
-                    <li key={h.label} className="flex justify-between gap-4">
-                      <span>{h.label}</span>
-                      <span className="text-muted">{h.value}</span>
-                    </li>
-                  ))}
-                </ul>
+            {contact.loading && !hasDetails ? (
+              <div className="space-y-3">
+                <div className="skeleton h-4 w-1/2" />
+                <div className="skeleton h-4 w-2/3" />
+                <div className="skeleton h-4 w-1/3" />
               </div>
+            ) : !hasDetails ? (
+              <p className="text-body">Use the form and we&apos;ll get back to you.</p>
+            ) : (
+              <dl className="space-y-5 text-[13px]">
+                {contact.phone && (
+                  <div>
+                    <dt className="label">Phone</dt>
+                    <dd>
+                      <a href={contact.phoneHref} className="hover:underline">
+                        {contact.phone}
+                      </a>
+                    </dd>
+                  </div>
+                )}
+                {contact.email && (
+                  <div>
+                    <dt className="label">Email</dt>
+                    <dd>
+                      <a href={contact.emailHref} className="break-all hover:underline">
+                        {contact.email}
+                      </a>
+                    </dd>
+                  </div>
+                )}
+                {contact.hours.length > 0 && (
+                  <div>
+                    <dt className="label">Opening hours</dt>
+                    {contact.hours.map((h) => (
+                      <dd key={h.label} className="flex justify-between gap-4 border-b border-line py-1.5">
+                        <span>{h.label}</span>
+                        <span className="text-muted">{h.value}</span>
+                      </dd>
+                    ))}
+                  </div>
+                )}
+              </dl>
+            )}
 
-              <div className="space-y-1.5 px-5 py-4">
-                <h3 className="heading-3">{SITE.location}</h3>
-                <p className="text-body">
-                  Our operations are based in Nairobi, serving customers and projects across Kenya.
-                </p>
-                <p className="text-small">{SITE.legalName}</p>
-              </div>
-            </div>
+            {contact.hasWhatsApp && (
+              <a
+                href={contact.wa("Hello Fuzio Gorilla, I'd like to make an enquiry.")}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-secondary w-full sm:w-auto"
+              >
+                Chat on WhatsApp
+              </a>
+            )}
           </aside>
         </div>
       </section>

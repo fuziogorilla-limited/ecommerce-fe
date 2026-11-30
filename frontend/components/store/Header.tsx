@@ -1,11 +1,10 @@
-
 "use client";
 
 // components/store/Header.tsx
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, useState } from "react";
-import { useCart, useContactInfo } from "@/hooks/useApi";
+import { useCart, useContactInfo } from "@/hooks/useGuest";
 
 const NAV = [
   { href: "/", label: "Home" },
@@ -55,7 +54,8 @@ export default function Header() {
 function HeaderContent() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
-  const { count } = useCart();
+  // The cart and the business info are shared stores: reading them here costs no extra requests.
+  const { itemCount } = useCart();
   const { wa } = useContactInfo();
 
   const isActive = (href: string) =>
@@ -103,13 +103,13 @@ function HeaderContent() {
         <div className="flex items-center gap-2">
           <Link
             href="/cart"
-            aria-label={`Cart${count ? `, ${count} items` : ""}`}
+            aria-label={`Cart${itemCount ? `, ${itemCount} items` : ""}`}
             className="relative flex size-10 items-center justify-center rounded-full text-secondary hover:bg-secondary-soft"
           >
             <CartIcon />
-            {count > 0 && (
+            {itemCount > 0 && (
               <span className="absolute -right-0.5 -top-0.5 flex min-w-5 items-center justify-center rounded-full bg-tertiary px-1 text-[11px] font-bold text-secondary">
-                {count}
+                {itemCount}
               </span>
             )}
           </Link>

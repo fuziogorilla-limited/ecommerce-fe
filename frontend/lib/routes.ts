@@ -85,6 +85,8 @@ export const adminRoutes = {
   inquiry: resource(a, "inquiry"),
   info: resource(a, "info"),
   supplier: resource(API_PREFIX.auth, "supplier"),
+  order: resource(a, "order"),
+  overview: () => build(a, "overview"),
 } as const;
 
 export type ResourceRoutes = ReturnType<typeof resource>;

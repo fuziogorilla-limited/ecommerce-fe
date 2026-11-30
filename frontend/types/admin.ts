@@ -274,3 +274,33 @@ export interface SupplierInput {
 export type SupplierAdminParams = ListParams;
 
 export interface ResetPasswordInput { email: string; reset_token: string; new_password: string; }
+
+
+import type { Order, OrderStatus } from "./guest";
+
+export type AdminOrder = Order;
+export interface OrderAdminParams extends ListParams { order_status?: OrderStatus; city?: UUID }
+export interface OrderUpdateInput { order_status: OrderStatus }
+
+export interface OverviewPeriod { orders: number; revenue: DecimalString }
+export interface AdminOverview {
+  generated_at: ISODateTime;
+  orders: {
+    total: number;
+    by_status: Record<string, number>;
+    revenue: DecimalString;
+    pending_value: DecimalString;
+    today: OverviewPeriod;
+    last_7_days: OverviewPeriod;
+    last_30_days: OverviewPeriod;
+    daily: { date: string; orders: number; revenue: DecimalString }[];
+    recent: { id: UUID; customer: string; city: string; total_amount: DecimalString; order_status: string; added_on: ISODateTime }[];
+  };
+  stock: {
+    active_products: number; active_variants: number; units: number;
+    cost_value: DecimalString; retail_value: DecimalString;
+    low_stock: number; out_of_stock: number; low_stock_threshold: number;
+    low_stock_items: { id: UUID; product: string; label: string; quantity: number }[];
+  };
+  inquiries: { open: number; recent: { id: UUID; name: string; enquiry_type: string; message: string; created_on: ISODateTime }[] };
+}

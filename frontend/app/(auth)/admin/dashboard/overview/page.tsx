@@ -1,3 +1,5 @@
+import Overview from "@/components/admin/Overview"
+
 export default function Page() {
-    return <h1>Hello world</h1>
+    return <Overview/>
 }

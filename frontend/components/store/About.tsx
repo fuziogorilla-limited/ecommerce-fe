@@ -1,6 +1,9 @@
+"use client";
+
 // components/store/About.tsx
 import Link from "next/link";
-import { SITE, WHATSAPP, whatsappLink } from "@/lib/site";
+import { SITE } from "@/lib/site";
+import { useContactInfo } from "@/hooks/useGuest";
 
 const PILLARS = [
   {
@@ -59,6 +62,9 @@ function Header({ eyebrow, title, children }: { eyebrow: string; title: string; 
 }
 
 export default function About() {
+  // WhatsApp number comes from the business info the admin saves in Configurations.
+  const contact = useContactInfo();
+
   return (
     <>
       {/* Hero */}
@@ -218,14 +224,21 @@ export default function About() {
                 <Link href="/products" className="btn-secondary">
                   Explore our products
                 </Link>
-                <a
-                  href={whatsappLink("Hello Fuzio Gorilla, I have a question about your products.")}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn-outline !border-secondary/40"
-                >
-                  Talk to our team
-                </a>
+                {/* WhatsApp when a number has been saved, otherwise the contact page. */}
+                {contact.hasWhatsApp ? (
+                  <a
+                    href={contact.wa("Hello Fuzio Gorilla, I have a question about your products.")}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-outline !border-secondary/40"
+                  >
+                    Talk to our team
+                  </a>
+                ) : (
+                  <Link href="/contact" className="btn-outline !border-secondary/40">
+                    Talk to our team
+                  </Link>
+                )}
               </div>
             </div>
           </div>
@@ -238,9 +251,6 @@ export default function About() {
           <p className="font-heading text-3xl font-bold sm:text-4xl">{SITE.name}</p>
           <p className="eyebrow mt-2">{SITE.tagline}</p>
           <p className="heading-3 mt-4 text-tertiary">Tougher than the job.</p>
-          <a href={WHATSAPP.enquire} target="_blank" rel="noopener noreferrer" className="sr-only">
-            WhatsApp us
-          </a>
         </div>
       </section>
     </>

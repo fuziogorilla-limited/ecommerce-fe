@@ -1,7 +1,8 @@
 "use client";
 
 // components/admin/Configurations.tsx
-// Customer inquiries and business info (contact details + opening hours).
+// Customer inquiries, inquiry types (the contact form's dropdown) and business info
+// (contact details + opening hours).
 
 import { useCallback, useMemo, useState } from "react";
 import { adminApi } from "@/lib/api";
@@ -13,7 +14,7 @@ import type {
   AdminInfo, AdminInquiry, AdminInquiryType, InfoInput, InquiryTypeInput, InquiryUpdateInput,
 } from "@/types/admin";
 
-type Tab = "inquiries" | "info";
+type Tab = "inquiries" | "types" | "info";
 
 /** useAdminCrud writes throw an ApiError; this turns that into a message to display. */
 function useActionRunner() {
@@ -233,6 +234,154 @@ function InquiriesPanel() {
   );
 }
 
+/* ============================ Inquiry types ============================ */
+
+/** The options in the storefront contact form's "What is your enquiry about?" dropdown. */
+function InquiryTypesPanel() {
+  const crud = useAdminCrud<AdminInquiryType, InquiryTypeInput>(adminApi.inquiryType);
+  const action = useActionRunner();
+
+  const [newName, setNewName] = useState("");
+  const [editing, setEditing] = useState<AdminInquiryType | null>(null);
+  const [editName, setEditName] = useState("");
+  const [deleting, setDeleting] = useState<AdminInquiryType | null>(null);
+
+  async function add(e: React.FormEvent) {
+    e.preventDefault();
+    const name = newName.trim();
+    if (!name) return;
+    if (await action.run(() => crud.create({ name }))) setNewName("");
+  }
+
+  async function saveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    const name = editName.trim();
+    if (!editing || !name) return;
+    if (await action.run(() => crud.update(editing.id, { name }))) setEditing(null);
+  }
+
+  return (
+    <div className="max-w-2xl space-y-4">
+      <form onSubmit={add} className="card flex flex-col gap-3 p-5 sm:flex-row sm:items-end">
+        <div className="flex-1">
+          <label htmlFor="type-name" className="label">New inquiry type</label>
+          <input
+            id="type-name"
+            className="input"
+            value={newName}
+            maxLength={50}
+            placeholder="e.g. Quote request"
+            onChange={(e) => {
+              setNewName(e.target.value);
+              action.clear();
+            }}
+          />
+        </div>
+        <button type="submit" disabled={crud.saving || !newName.trim()} className="btn-secondary btn-sm">
+          {crud.saving ? "Saving…" : "Add type"}
+        </button>
+      </form>
+
+      {action.error && !editing && !deleting && <Notice>{action.error}</Notice>}
+
+      {crud.error ? (
+        <div className="card flex flex-col items-start gap-3 p-6">
+          <p className="text-body">{crud.error}</p>
+          <button onClick={crud.reload} className="btn-outline btn-sm">Try again</button>
+        </div>
+      ) : crud.loading ? (
+        <div className="space-y-2">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <div key={i} className="skeleton h-14" />
+          ))}
+        </div>
+      ) : crud.items.length === 0 ? (
+        <div className="card p-6">
+          <p className="text-body">No inquiry types yet. Add one above so visitors can pick it on the contact form.</p>
+        </div>
+      ) : (
+        <ul className="card divide-y divide-line">
+          {crud.items.map((t) => (
+            <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div className="flex items-center gap-3">
+                <span className="text-[13px] font-medium">{t.name}</span>
+                <Badge tone={t.is_active ? "success" : "warning"}>{t.is_active ? "Shown" : "Hidden"}</Badge>
+              </div>
+              <div className="flex gap-1">
+                <button
+                  type="button"
+                  disabled={crud.saving}
+                  onClick={() => action.run(() => crud.update(t.id, { is_active: !t.is_active }))}
+                  className="btn-ghost btn-sm"
+                >
+                  {t.is_active ? "Hide" : "Show"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    action.clear();
+                    setEditName(t.name);
+                    setEditing(t);
+                  }}
+                  className="btn-ghost btn-sm"
+                >
+                  Rename
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    action.clear();
+                    setDeleting(t);
+                  }}
+                  className="btn-ghost btn-sm text-red-700"
+                >
+                  Delete
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <Modal open={editing !== null} title="Rename inquiry type" onClose={() => setEditing(null)}>
+        <form onSubmit={saveEdit} className="space-y-4">
+          <div>
+            <label htmlFor="type-edit" className="label">Name</label>
+            <input
+              id="type-edit"
+              className="input"
+              value={editName}
+              maxLength={50}
+              onChange={(e) => setEditName(e.target.value)}
+            />
+          </div>
+          {action.error && <Notice>{action.error}</Notice>}
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setEditing(null)} className="btn-outline btn-sm">
+              Cancel
+            </button>
+            <button type="submit" disabled={crud.saving || !editName.trim()} className="btn-secondary btn-sm">
+              {crud.saving ? "Saving…" : "Save"}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <ConfirmDialog
+        open={deleting !== null}
+        title={`Delete "${deleting?.name ?? ""}"?`}
+        message="If inquiries already use this type it can't be deleted. Hide it instead."
+        busy={crud.saving}
+        error={action.error}
+        onConfirm={async () => {
+          if (deleting && (await action.run(() => crud.remove(deleting.id)))) setDeleting(null);
+        }}
+        onCancel={() => setDeleting(null)}
+      />
+    </div>
+  );
+}
+
 /* ============================ Business info ============================ */
 
 type WorkingDay = "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
@@ -405,16 +554,21 @@ export default function Configurations() {
 
   return (
     <>
-      <PageHeader title="Configurations" description="Customer inquiries and the business details shown across the store." />
+      <PageHeader
+        title="Configurations"
+        description="Customer inquiries, the types visitors can choose from, and the business details shown across the store."
+      />
       <Tabs
         active={tab}
         onChange={(id) => setTab(id as Tab)}
         tabs={[
           { id: "inquiries", label: "Inquiries" },
+          { id: "types", label: "Inquiry types" },
           { id: "info", label: "Business info" },
         ]}
       />
       {tab === "inquiries" && <InquiriesPanel />}
+      {tab === "types" && <InquiryTypesPanel />}
       {tab === "info" && <InfoPanel />}
     </>
   );

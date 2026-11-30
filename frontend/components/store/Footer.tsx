@@ -2,7 +2,7 @@
 
 // components/store/Footer.tsx
 import Link from "next/link";
-import { useContactInfo } from "@/hooks/useApi";
+import { useContactInfo } from "@/hooks/useGuest";
 import { SITE } from "@/lib/site";
 
 const SHOP = [
@@ -16,7 +16,8 @@ const COMPANY = [
 ];
 
 export default function Footer() {
-  const { phone, phoneHref, email, emailHref, wa, hours } = useContactInfo();
+  // Phone, WhatsApp and email come from the business info saved in the admin dashboard.
+  const { phone, phoneHref, email, emailHref, wa, hasWhatsApp } = useContactInfo();
 
   return (
     <footer className="section-dark">
@@ -25,8 +26,8 @@ export default function Footer() {
           <p className="font-heading text-2xl font-bold">
             Fuzio <span className="text-tertiary">Gorilla</span>
           </p>
-          <p className="text-body max-w-xs">{SITE.tagline}</p>
-          <p className="font-heading text-lg font-semibold text-tertiary">Tougher than the job.</p>
+          <p className="text-body max-w-xs">{SITE.description}</p>
+          <p className="font-heading text-lg font-semibold text-tertiary">{SITE.tagline}</p>
         </div>
 
         <FooterCol title="Shop" links={SHOP} />
@@ -35,17 +36,28 @@ export default function Footer() {
         <div className="space-y-4">
           <h3 className="eyebrow">Contact</h3>
           <ul className="space-y-2 text-sm text-primary/80 sm:text-base">
-            <li>
-              <a href={wa("Hello Fuzio Gorilla, I would like to enquire about your products and services.")} target="_blank" rel="noopener noreferrer" className="hover:text-tertiary">
-                WhatsApp
-              </a>
-            </li>
-            <li>
-              <a href={phoneHref} className="hover:text-tertiary">{phone}</a>
-            </li>
-            <li>
-              <a href={emailHref} className="break-all hover:text-tertiary">{email}</a>
-            </li>
+            {hasWhatsApp && (
+              <li>
+                <a
+                  href={wa("Hello Fuzio Gorilla, I would like to enquire about your products and services.")}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-tertiary"
+                >
+                  WhatsApp
+                </a>
+              </li>
+            )}
+            {phone && (
+              <li>
+                <a href={phoneHref} className="hover:text-tertiary">{phone}</a>
+              </li>
+            )}
+            {email && (
+              <li>
+                <a href={emailHref} className="break-all hover:text-tertiary">{email}</a>
+              </li>
+            )}
             <li>{SITE.location}</li>
           </ul>
         </div>
@@ -54,7 +66,7 @@ export default function Footer() {
       <div className="border-t border-primary/15">
         <div className="container-page flex flex-col gap-2 py-5 text-xs text-primary/60 sm:flex-row sm:items-center sm:justify-between sm:text-sm">
           <p>© {SITE.legalName}. All rights reserved.</p>
-          <p>{SITE.tagline}</p>
+          <p>{SITE.location}</p>
         </div>
       </div>
     </footer>

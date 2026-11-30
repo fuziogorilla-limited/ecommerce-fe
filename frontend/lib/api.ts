@@ -77,7 +77,7 @@ import type {
   AdminSupplier, 
   SupplierInput,
   SupplierAdminParams,
-  ResetPasswordInput
+  ResetPasswordInput, AdminOrder, OrderAdminParams, OrderUpdateInput, AdminOverview
 } from "../types/admin";
 
 // ===========================================================================
@@ -543,4 +543,10 @@ export const adminApi = {
     ...creatable<AdminInfo, InfoInput>(adminRoutes.info),
     ...updatable<AdminInfo, Partial<InfoInput>>(adminRoutes.info),
   },
+
+  order: {
+    ...readable<AdminOrder, OrderAdminParams>(adminRoutes.order),
+    ...updatable<AdminOrder, OrderUpdateInput>(adminRoutes.order),
+  },
+  overview: (opts?: Opts) => request<AdminOverview>("GET", adminRoutes.overview(), { auth: true, ...opts }),
 };

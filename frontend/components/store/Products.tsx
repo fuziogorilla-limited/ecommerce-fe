@@ -2,9 +2,12 @@
 
 // components/store/Products.tsx
 import Link from "next/link";
-import { ALL_BRANDS, useCatalogue } from "@/hooks/useApi";
-import { WHATSAPP, formatKES } from "@/lib/site";
-import type { ProductCard } from "@/types/products";
+import { useState } from "react";
+import { useBrands, useContactInfo, useProducts } from "@/hooks/useGuest";
+import { formatMoney, mediaUrl } from "@/lib/site";
+import type { GuestProduct } from "@/types/guest";
+
+const ALL_BRANDS = "";
 
 // eslint-disable-next-line @next/next/no-img-element
 const Img = (props: React.ImgHTMLAttributes<HTMLImageElement>) => <img loading="lazy" alt="" {...props} />;
@@ -32,15 +35,15 @@ function FilterChip({
   );
 }
 
-function ProductTile({ product, brandName }: { product: ProductCard; brandName: string | null }) {
+function ProductTile({ product, enquiryHref }: { product: GuestProduct; enquiryHref: string }) {
   const href = `/products/${product.id}`;
-  const variantCount = product.variants.length;
+  const image = mediaUrl(product.image);
 
   return (
     <article className="card card-hover flex flex-col overflow-hidden">
       <Link href={href} className="block aspect-square overflow-hidden bg-secondary-soft">
-        {product.image_url ? (
-          <Img src={product.image_url} alt={product.name} className="size-full object-cover" />
+        {image ? (
+          <Img src={image} alt={product.name} className="size-full object-cover" />
         ) : (
           <div className="flex size-full items-center justify-center font-heading text-5xl font-bold text-secondary/25">
             {product.name.charAt(0)}
@@ -50,7 +53,7 @@ function ProductTile({ product, brandName }: { product: ProductCard; brandName: 
 
       <div className="flex flex-1 flex-col gap-3 p-4 sm:p-5">
         <div className="space-y-1">
-          {brandName && <p className="text-small">{brandName}</p>}
+          {product.brand_name && <p className="text-small">{product.brand_name}</p>}
           <h3 className="heading-3 line-clamp-1">
             <Link href={href} className="hover:underline">
               {product.name}
@@ -61,32 +64,22 @@ function ProductTile({ product, brandName }: { product: ProductCard; brandName: 
 
         <div className="mt-auto space-y-0.5">
           <p className="font-semibold">
-            {product.min_price !== null ? (
+            {product.min_price ? (
               <>
                 <span className="text-small font-normal">From </span>
-                {formatKES(product.min_price)}
+                {formatMoney(product.min_price)}
               </>
             ) : (
               <span className="text-small">Price on request</span>
             )}
           </p>
-          {variantCount > 0 && (
-            <p className="text-small">
-              {variantCount} {variantCount === 1 ? "option" : "options"} available
-            </p>
-          )}
         </div>
 
         <div className="flex gap-2">
           <Link href={href} className="btn-secondary btn-sm flex-1">
             View options
           </Link>
-          <a
-            href={WHATSAPP.product(product.name)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn-outline btn-sm flex-1"
-          >
+          <a href={enquiryHref} target="_blank" rel="noopener noreferrer" className="btn-outline btn-sm flex-1">
             Enquire
           </a>
         </div>
@@ -96,10 +89,21 @@ function ProductTile({ product, brandName }: { product: ProductCard; brandName: 
 }
 
 export default function Products() {
-  const { products, total, brandOptions, selectedBrand, setBrand, brandName, loading, error, refetch } =
-    useCatalogue();
+  const [brand, setBrand] = useState(ALL_BRANDS);
+  const [page, setPage] = useState(1);
 
-  const activeBrand = brandOptions.find((b) => b.id === selectedBrand);
+  const brands = useBrands();
+  const { wa } = useContactInfo();
+  // Filtering and paging happen on the server; previous results stay visible while the next load.
+  const list = useProducts({ brand: brand || undefined, page });
+
+  const brandOptions = brands.data ?? [];
+  const activeBrand = brandOptions.find((b) => b.id === brand);
+
+  function chooseBrand(id: string) {
+    setBrand(id);
+    setPage(1);
+  }
 
   return (
     <section className="section">
@@ -118,39 +122,37 @@ export default function Products() {
             aria-label="Filter by brand"
             className="-mx-4 mb-8 flex gap-2 overflow-x-auto px-4 pb-2 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0"
           >
-            <FilterChip active={selectedBrand === ALL_BRANDS} onClick={() => setBrand(ALL_BRANDS)}>
+            <FilterChip active={brand === ALL_BRANDS} onClick={() => chooseBrand(ALL_BRANDS)}>
               All brands
-              <span className="text-small opacity-70">{total}</span>
             </FilterChip>
             {brandOptions.map((b) => (
-              <FilterChip key={b.id} active={selectedBrand === b.id} onClick={() => setBrand(b.id)}>
+              <FilterChip key={b.id} active={brand === b.id} onClick={() => chooseBrand(b.id)}>
                 {b.name}
-                <span className="text-small opacity-70">{b.count}</span>
               </FilterChip>
             ))}
           </div>
         )}
 
-        {error ? (
+        {list.error && list.items.length === 0 ? (
           <div className="card flex flex-col items-start gap-3 p-6">
-            <p className="text-body">{error}</p>
-            <button onClick={refetch} className="btn-outline btn-sm">
+            <p className="text-body">{list.error.message}</p>
+            <button onClick={list.refetch} className="btn-outline btn-sm">
               Try again
             </button>
           </div>
-        ) : loading ? (
+        ) : list.loading && list.items.length === 0 ? (
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-6">
             {Array.from({ length: 8 }).map((_, i) => (
               <div key={i} className="skeleton aspect-[3/4]" />
             ))}
           </div>
-        ) : products.length === 0 ? (
+        ) : list.items.length === 0 ? (
           <div className="card flex flex-col items-start gap-3 p-6">
             <p className="text-body">
               {activeBrand ? `No ${activeBrand.name} products are available right now.` : "Products will appear here soon."}
             </p>
             {activeBrand && (
-              <button onClick={() => setBrand(ALL_BRANDS)} className="btn-outline btn-sm">
+              <button onClick={() => chooseBrand(ALL_BRANDS)} className="btn-outline btn-sm">
                 Show all brands
               </button>
             )}
@@ -158,13 +160,39 @@ export default function Products() {
         ) : (
           <>
             <p className="text-small mb-4" aria-live="polite">
-              {products.length} {products.length === 1 ? "product" : "products"}
+              {list.count} {list.count === 1 ? "product" : "products"}
             </p>
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-6">
-              {products.map((p) => (
-                <ProductTile key={p.id} product={p} brandName={brandName(p)} />
+              {list.items.map((p) => (
+                <ProductTile
+                  key={p.id}
+                  product={p}
+                  enquiryHref={wa(`Hello Fuzio Gorilla, I'm interested in ${p.name}.`)}
+                />
               ))}
             </div>
+
+            {(list.hasPrev || list.hasNext) && (
+              <nav aria-label="Pagination" className="mt-10 flex items-center justify-center gap-3">
+                <button
+                  type="button"
+                  disabled={!list.hasPrev || list.loading}
+                  onClick={() => setPage((p) => p - 1)}
+                  className="btn-outline btn-sm"
+                >
+                  Previous
+                </button>
+                <span className="text-small">Page {page}</span>
+                <button
+                  type="button"
+                  disabled={!list.hasNext || list.loading}
+                  onClick={() => setPage((p) => p + 1)}
+                  className="btn-outline btn-sm"
+                >
+                  Next
+                </button>
+              </nav>
+            )}
           </>
         )}
       </div>

@@ -48,7 +48,7 @@ function PasswordInput({
 
 /* --------------------------------- Component ------------------------------- */
 
-export default function Login({ redirectTo = "/admin" }: { redirectTo?: string }) {
+export default function Login({ redirectTo = "/admin/dashboard/overview" }: { redirectTo?: string }) {
   const router = useRouter();
   const { ready, isAuthenticated, login, pending, error } = useAdminAuth();
 

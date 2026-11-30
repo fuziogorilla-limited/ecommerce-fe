@@ -4,9 +4,9 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
-import { useCategories, useContactInfo, useFeaturedProducts } from "@/hooks/useApi";
-import { formatKES, mediaUrl } from "@/lib/site";
-import type { Category, ProductCard } from "@/types/products";
+import { useCategories, useContactInfo, useProducts } from "@/hooks/useGuest";
+import { formatMoney, mediaUrl } from "@/lib/site";
+import type { GuestCategory, GuestProduct } from "@/types/guest";
 
 type Contact = ReturnType<typeof useContactInfo>;
 
@@ -132,7 +132,7 @@ function ErrorBox({ message, onRetry }: { message: string; onRetry?: () => void 
 /* ------------------------------- Hero ------------------------------- */
 
 /** The memorable moment: describe the requirement, send it on WhatsApp with the message ready. */
-function QuoteCard({ categories, contact }: { categories: Category[]; contact: Contact }) {
+function QuoteCard({ categories, contact }: { categories: GuestCategory[]; contact: Contact }) {
   const [need, setNeed] = useState("");
   const picks = categories.slice(0, 5);
 
@@ -149,6 +149,7 @@ function QuoteCard({ categories, contact }: { categories: Category[]; contact: C
     const message = text
       ? `Hello Fuzio Gorilla, I'd like a quote for: ${text}`
       : "Hello Fuzio Gorilla, I'd like a quote.";
+    // WhatsApp number from the business info. Until one is saved this opens /contact instead.
     window.open(contact.wa(message), "_blank", "noopener,noreferrer");
   }
 
@@ -192,14 +193,18 @@ function QuoteCard({ categories, contact }: { categories: Category[]; contact: C
       )}
 
       <button type="submit" className="btn-primary w-full">
-        Send on WhatsApp
+        {contact.hasWhatsApp || contact.loading ? "Send on WhatsApp" : "Send an enquiry"}
       </button>
-      <p className="text-small text-center">Opens WhatsApp with your message ready to send.</p>
+      <p className="text-small text-center">
+        {contact.hasWhatsApp || contact.loading
+          ? "Opens WhatsApp with your message ready to send."
+          : "Opens our contact page."}
+      </p>
     </form>
   );
 }
 
-function Hero({ categories, contact }: { categories: Category[]; contact: Contact }) {
+function Hero({ categories, contact }: { categories: GuestCategory[]; contact: Contact }) {
   return (
     <section className="section-dark relative overflow-hidden">
       <Image src="/hero.png" alt="" fill priority sizes="100vw" className="object-cover object-center" />
@@ -218,9 +223,18 @@ function Hero({ categories, contact }: { categories: Category[]; contact: Contac
             <Link href="/products" className="btn-primary">
               Shop products
             </Link>
-            <a href={contact.phoneHref} className="btn-outline-light">
-              Call {contact.phone}
-            </a>
+            {/* The phone number comes from the business info saved in the admin dashboard. */}
+            {contact.phone ? (
+              <a href={contact.phoneHref} className="btn-outline-light">
+                Call {contact.phone}
+              </a>
+            ) : contact.loading ? (
+              <span aria-hidden className="skeleton h-11 w-44 rounded-full" />
+            ) : (
+              <Link href="/contact" className="btn-outline-light">
+                Contact us
+              </Link>
+            )}
           </div>
         </div>
 
@@ -254,7 +268,7 @@ function Capabilities() {
 
 /* ----------------------------- Categories --------------------------- */
 
-function CategoryTile({ category }: { category: Category }) {
+function CategoryTile({ category }: { category: GuestCategory }) {
   const src = mediaUrl(category.image);
   return (
     <Link
@@ -286,7 +300,7 @@ function Categories({
   error,
   refetch,
 }: {
-  categories: Category[];
+  categories: GuestCategory[];
   loading: boolean;
   error: string | null;
   refetch: () => void;
@@ -320,14 +334,15 @@ function Categories({
 
 /* ------------------------- Featured products ------------------------ */
 
-function ProductTile({ product, contact }: { product: ProductCard; contact: Contact }) {
+function ProductTile({ product, contact }: { product: GuestProduct; contact: Contact }) {
   const href = `/products/${product.id}`;
+  const image = mediaUrl(product.image);
   return (
     <article className="group relative flex flex-col">
       <div className="aspect-[4/3] overflow-hidden rounded-xl bg-secondary-soft">
-        {product.image_url ? (
+        {image ? (
           <Img
-            src={product.image_url}
+            src={image}
             alt=""
             className="size-full object-cover transition duration-500 group-hover:scale-105"
           />
@@ -349,10 +364,10 @@ function ProductTile({ product, contact }: { product: ProductCard; contact: Cont
 
         <div className="mt-auto flex items-center justify-between gap-3 pt-3">
           <p className="font-semibold">
-            {product.min_price !== null ? (
+            {product.min_price ? (
               <>
                 <span className="text-small font-normal">From </span>
-                {formatKES(product.min_price)}
+                {formatMoney(product.min_price)}
               </>
             ) : (
               <span className="text-small">Price on request</span>
@@ -373,7 +388,8 @@ function ProductTile({ product, contact }: { product: ProductCard; contact: Cont
 }
 
 function FeaturedProducts({ contact }: { contact: Contact }) {
-  const { products, loading, error, refetch } = useFeaturedProducts();
+  const { items, loading, error, refetch } = useProducts({ feature: true });
+  const products = items.slice(0, 4);
 
   return (
     <section className="section">
@@ -388,9 +404,9 @@ function FeaturedProducts({ contact }: { contact: Contact }) {
           }
         />
 
-        {error ? (
-          <ErrorBox message={error} onRetry={refetch} />
-        ) : loading ? (
+        {error && products.length === 0 ? (
+          <ErrorBox message={error.message} onRetry={refetch} />
+        ) : loading && products.length === 0 ? (
           <div className="grid grid-cols-2 gap-x-4 gap-y-8 lg:grid-cols-4 lg:gap-x-6">
             {Array.from({ length: 4 }).map((_, i) => (
               <div key={i} className="space-y-3">
@@ -514,6 +530,8 @@ function Industries({ contact }: { contact: Contact }) {
 /* ------------------------------ Final CTA --------------------------- */
 
 function FinalCta({ contact }: { contact: Contact }) {
+  const hasDetails = contact.phone || contact.email || contact.hours.length > 0;
+
   return (
     <section className="section">
       <div className="container-page">
@@ -533,39 +551,49 @@ function FinalCta({ contact }: { contact: Contact }) {
               >
                 Request a quote
               </a>
-              <a href={contact.phoneHref} className="btn-outline !border-secondary/40">
-                Call us
-              </a>
+              {contact.phone && (
+                <a href={contact.phoneHref} className="btn-outline !border-secondary/40">
+                  Call us
+                </a>
+              )}
             </div>
           </div>
 
-          <dl className="space-y-5 text-[13px] lg:border-l lg:border-secondary/20 lg:pl-10">
-            <div>
-              <dt className="font-medium">Phone</dt>
-              <dd>
-                <a href={contact.phoneHref} className="hover:underline">
-                  {contact.phone}
-                </a>
-              </dd>
-            </div>
-            <div>
-              <dt className="font-medium">Email</dt>
-              <dd>
-                <a href={contact.emailHref} className="break-all hover:underline">
-                  {contact.email}
-                </a>
-              </dd>
-            </div>
-            <div>
-              <dt className="font-medium">Opening hours</dt>
-              {contact.hours.map((h) => (
-                <dd key={h.label} className="flex justify-between gap-4">
-                  <span>{h.label}</span>
-                  <span>{h.value}</span>
-                </dd>
-              ))}
-            </div>
-          </dl>
+          {hasDetails && (
+            <dl className="space-y-5 text-[13px] lg:border-l lg:border-secondary/20 lg:pl-10">
+              {contact.phone && (
+                <div>
+                  <dt className="font-medium">Phone</dt>
+                  <dd>
+                    <a href={contact.phoneHref} className="hover:underline">
+                      {contact.phone}
+                    </a>
+                  </dd>
+                </div>
+              )}
+              {contact.email && (
+                <div>
+                  <dt className="font-medium">Email</dt>
+                  <dd>
+                    <a href={contact.emailHref} className="break-all hover:underline">
+                      {contact.email}
+                    </a>
+                  </dd>
+                </div>
+              )}
+              {contact.hours.length > 0 && (
+                <div>
+                  <dt className="font-medium">Opening hours</dt>
+                  {contact.hours.map((h) => (
+                    <dd key={h.label} className="flex justify-between gap-4">
+                      <span>{h.label}</span>
+                      <span>{h.value}</span>
+                    </dd>
+                  ))}
+                </div>
+              )}
+            </dl>
+          )}
         </div>
       </div>
     </section>
@@ -575,15 +603,20 @@ function FinalCta({ contact }: { contact: Contact }) {
 /* ------------------------------- Page ------------------------------- */
 
 export default function Home() {
-  // fetched once, shared by the sections that need them
+  // Business info is one shared request (also used by Header and Footer).
   const contact = useContactInfo();
-  const { categories, loading, error, refetch } = useCategories();
+  const categories = useCategories();
 
   return (
     <>
-      <Hero categories={categories} contact={contact} />
+      <Hero categories={categories.data ?? []} contact={contact} />
       <Capabilities />
-      <Categories categories={categories} loading={loading} error={error} refetch={refetch} />
+      <Categories
+        categories={categories.data ?? []}
+        loading={categories.loading}
+        error={categories.error?.message ?? null}
+        refetch={categories.refetch}
+      />
       <FeaturedProducts contact={contact} />
       <Process contact={contact} />
       <WhyUs />
