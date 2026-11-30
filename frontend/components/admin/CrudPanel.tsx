@@ -143,7 +143,7 @@ function ImageField({
   const shown = preview ?? existingUrl;
 
   return (
-    <div className="flex items-center gap-4">
+    <div className="flex flex-wrap items-center gap-3 sm:flex-nowrap sm:gap-4">
       <div className="size-16 shrink-0 overflow-hidden rounded-lg border border-line bg-secondary-soft">
         {shown && <Img src={shown} alt="" className="size-full object-cover" />}
       </div>
@@ -156,7 +156,7 @@ function ImageField({
           setPreview(file ? URL.createObjectURL(file) : null);
           onChange(file);
         }}
-        className="min-w-0 text-[12px] file:mr-3 file:cursor-pointer file:rounded-full file:border-0 file:bg-secondary-soft file:px-4 file:py-2 file:text-[11px] file:font-medium file:text-secondary"
+        className="w-full min-w-0 flex-1 text-[12px] file:mr-3 file:cursor-pointer file:rounded-full file:border-0 file:bg-secondary-soft file:px-4 file:py-2 file:text-[11px] file:font-medium file:text-secondary"
       />
     </div>
   );
@@ -165,19 +165,22 @@ function ImageField({
 function SpecsEditor({ value, onChange }: { value: Pair[]; onChange: (v: Pair[]) => void }) {
   const patch = (i: number, part: Partial<Pair>) => onChange(value.map((p, idx) => (idx === i ? { ...p, ...part } : p)));
   return (
-    <div className="space-y-2">
+    <div className="space-y-3 sm:space-y-2">
       {value.map((p, i) => (
-        <div key={i} className="flex gap-2">
+        <div
+          key={i}
+          className="flex flex-col gap-2 rounded-lg border border-line p-2.5 sm:flex-row sm:items-center sm:border-0 sm:p-0"
+        >
           <input
             aria-label="Specification name"
-            className="input"
+            className="input min-w-0 sm:flex-1"
             placeholder="e.g. Power"
             value={p.k}
             onChange={(e) => patch(i, { k: e.target.value })}
           />
           <input
             aria-label="Specification value"
-            className="input"
+            className="input min-w-0 sm:flex-1"
             placeholder="e.g. 5 kW"
             value={p.v}
             onChange={(e) => patch(i, { v: e.target.value })}
@@ -186,9 +189,10 @@ function SpecsEditor({ value, onChange }: { value: Pair[]; onChange: (v: Pair[])
             type="button"
             aria-label="Remove specification"
             onClick={() => onChange(value.filter((_, idx) => idx !== i))}
-            className="size-10 shrink-0 rounded-lg text-lg text-muted hover:bg-secondary-soft"
+            className="h-9 shrink-0 self-end rounded-lg px-3 text-[12px] text-muted hover:bg-secondary-soft sm:size-10 sm:self-auto sm:p-0 sm:text-lg"
           >
-            ×
+            <span className="sm:hidden">Remove</span>
+            <span aria-hidden className="hidden sm:inline">×</span>
           </button>
         </div>
       ))}
@@ -248,12 +252,14 @@ function RecordForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="space-y-5">
-      <div className="grid gap-4 sm:grid-cols-2">
+    <form onSubmit={handleSubmit} noValidate className="w-full min-w-0 space-y-5">
+      {/* grid-cols-1 is essential: without it the mobile column is auto-sized and wide
+          children (selects, file inputs, spec rows) push the form past the screen. */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {fields.map((f) => {
           const id = `field-${f.name}`;
           const v = values[f.name];
-          const wrap = f.half ? "" : "sm:col-span-2";
+          const wrap = `min-w-0 ${f.half ? "" : "sm:col-span-2"}`;
           const error = fieldErrors[f.name];
 
           if (f.type === "checkbox") {
@@ -264,9 +270,9 @@ function RecordForm({
                     type="checkbox"
                     checked={Boolean(v)}
                     onChange={(e) => set(f.name, e.target.checked)}
-                    className="size-4 accent-secondary"
+                    className="size-4 shrink-0 accent-secondary"
                   />
-                  {f.label}
+                  <span className="min-w-0">{f.label}</span>
                 </label>
                 <FieldError message={error} />
               </div>
@@ -284,7 +290,7 @@ function RecordForm({
                 <textarea
                   id={id}
                   rows={3}
-                  className="input"
+                  className="input min-w-0"
                   maxLength={f.maxLength}
                   placeholder={f.placeholder}
                   value={String(v ?? "")}
@@ -292,7 +298,12 @@ function RecordForm({
                 />
               ) : f.type === "select" ? (
                 <>
-                  <select id={id} className="input" value={String(v ?? "")} onChange={(e) => set(f.name, e.target.value)}>
+                  <select
+                    id={id}
+                    className="input min-w-0 max-w-full truncate"
+                    value={String(v ?? "")}
+                    onChange={(e) => set(f.name, e.target.value)}
+                  >
                     <option value="">{f.required ? "Select…" : "None"}</option>
                     {(f.options ?? []).map((o) => (
                       <option key={o.value} value={o.value}>
@@ -317,7 +328,7 @@ function RecordForm({
               ) : (
                 <input
                   id={id}
-                  className="input"
+                  className="input min-w-0"
                   type={f.type === "number" ? "number" : "text"}
                   inputMode={f.type === "number" ? "decimal" : undefined}
                   step={f.step}
@@ -338,11 +349,11 @@ function RecordForm({
 
       {(problem || apiError) && <Notice>{problem ?? apiError}</Notice>}
 
-      <div className="flex justify-end gap-2">
-        <button type="button" onClick={onCancel} className="btn-outline btn-sm">
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <button type="button" onClick={onCancel} className="btn-outline btn-sm w-full sm:w-auto">
           Cancel
         </button>
-        <button type="submit" disabled={busy} className="btn-secondary btn-sm">
+        <button type="submit" disabled={busy} className="btn-secondary btn-sm w-full sm:w-auto">
           {busy ? "Saving…" : submitLabel}
         </button>
       </div>
@@ -427,7 +438,7 @@ export default function CrudPanel<T extends { id: string }, C extends object, U 
   }
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         {searchText ? (
           <input
@@ -441,7 +452,7 @@ export default function CrudPanel<T extends { id: string }, C extends object, U 
         ) : (
           <span />
         )}
-        <button type="button" onClick={() => openForm(null)} className="btn-primary btn-sm">
+        <button type="button" onClick={() => openForm(null)} className="btn-primary btn-sm w-full sm:w-auto">
           Add {noun}
         </button>
       </div>
