@@ -7,6 +7,7 @@
  *   path("guest/",     include("guest.urls")),
  *   path("inventory/", include("inventory.urls")),
  *   path("auth/",      include("authentication.urls")),
+ *   path("payments/",  include("payments.urls")),
  * If your URLs live under "/api/...", put "/api" in NEXT_PUBLIC_API_BASE_URL, not here.
  */
 
@@ -14,6 +15,7 @@ export const API_PREFIX = {
   auth: "auth",
   guest: "guest",
   admin: "inventory",
+  payments: "payments",
 } as const;
 
 const build = (prefix: string, ...parts: string[]) =>
@@ -33,7 +35,6 @@ export const authRoutes = {
   login: () => build(API_PREFIX.auth, "login"),
   /** SimpleJWT TokenRefreshView: POST { refresh } -> { access } */
   refresh: () => build(API_PREFIX.auth, "token", "refresh"),
-  // lib/routes.ts, inside authRoutes
   passwordOtp: () => build(API_PREFIX.auth, "password", "otp"),
   passwordVerify: () => build(API_PREFIX.auth, "password", "verify"),
   passwordReset: () => build(API_PREFIX.auth, "password", "reset"),
@@ -65,6 +66,19 @@ export const guestRoutes = {
 
   // Inquiries (POST only)
   inquiry: () => build(g, "inquiry"),
+} as const;
+
+// ---------------------------------------------------------------------------
+// Payments (M-Pesa): guest session cookie, same as cart / orders.
+// payments/callback/ is called by Safaricom only, so it is deliberately not listed.
+// ---------------------------------------------------------------------------
+const p = API_PREFIX.payments;
+
+export const paymentRoutes = {
+  /** POST { order_id } -> 202 STK Push sent, 409 an attempt is already pending */
+  initiate: () => build(p, "initiate"),
+  /** GET -> Payment */
+  status: (id: string) => build(p, "status", id),
 } as const;
 
 // ---------------------------------------------------------------------------

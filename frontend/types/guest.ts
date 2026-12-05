@@ -208,6 +208,47 @@ export interface Order {
 }
 
 // ---------------------------------------------------------------------------
+// Payments (M-Pesa STK Push). Mirrors payments/serializers.py.
+// ---------------------------------------------------------------------------
+export type PaymentStatus = "pending" | "successful" | "failed";
+
+export interface InitiatePaymentInput {
+  order_id: UUID;
+}
+
+/** 202 from `POST payments/initiate/`. The customer now has a PIN prompt on their phone. */
+export interface InitiatePaymentResponse {
+  message: string;
+  payment_id: UUID;
+  checkout_request_id: string | null;
+  status: PaymentStatus;
+}
+
+/** 409 body from `POST payments/initiate/` when an attempt for this order is already pending. */
+export interface PaymentConflict {
+  message: string;
+  payment_id: UUID;
+  status: PaymentStatus;
+}
+
+/** `GET payments/status/<id>/` */
+export interface Payment {
+  id: UUID;
+  order_id: UUID;
+  amount: DecimalString;
+  /** Normalised, e.g. "254712345678". */
+  phone_number: string;
+  checkout_request_id: string | null;
+  /** Set only when status is "successful". */
+  mpesa_receipt_number: string | null;
+  status: PaymentStatus;
+  /** Safaricom's reason on failure, e.g. "Request cancelled by user". */
+  result_description: string;
+  created_on: ISODateTime;
+  modified_on: ISODateTime;
+}
+
+// ---------------------------------------------------------------------------
 // Inquiries (contact form)
 // ---------------------------------------------------------------------------
 export interface InquiryInput {

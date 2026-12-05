@@ -3,7 +3,7 @@
 // components/store/Home.tsx
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { useCategories, useContactInfo, useProducts } from "@/hooks/useGuest";
 import { formatMoney, mediaUrl } from "@/lib/site";
 import type { GuestCategory, GuestProduct } from "@/types/guest";
@@ -131,80 +131,75 @@ function ErrorBox({ message, onRetry }: { message: string; onRetry?: () => void 
 
 /* ------------------------------- Hero ------------------------------- */
 
-/** The memorable moment: describe the requirement, send it on WhatsApp with the message ready. */
-function QuoteCard({ categories, contact }: { categories: GuestCategory[]; contact: Contact }) {
-  const [need, setNeed] = useState("");
+/** Hero card: pick a category from the dropdown and go straight to its products. */
+function CategoryPicker({ categories, loading }: { categories: GuestCategory[]; loading: boolean }) {
+  const router = useRouter();
   const picks = categories.slice(0, 5);
 
-  function addPick(name: string) {
-    setNeed((n) => {
-      if (n.toLowerCase().includes(name.toLowerCase())) return n;
-      return n.trim() ? `${n.trim()}, ${name}` : name;
-    });
-  }
-
-  function submit(e: React.FormEvent) {
-    e.preventDefault();
-    const text = need.trim();
-    const message = text
-      ? `Hello Fuzio Gorilla, I'd like a quote for: ${text}`
-      : "Hello Fuzio Gorilla, I'd like a quote.";
-    // WhatsApp number from the business info. Until one is saved this opens /contact instead.
-    window.open(contact.wa(message), "_blank", "noopener,noreferrer");
-  }
-
   return (
-    <form onSubmit={submit} className="space-y-4 rounded-2xl bg-primary p-5 text-secondary shadow-(--shadow-card) sm:p-6">
+    <div className="space-y-4 rounded-2xl bg-primary p-5 text-secondary shadow-(--shadow-card) sm:p-6">
       <div className="space-y-1">
-        <h2 className="heading-2">Get a quote today</h2>
-        <p className="text-small">Tell us the product, quantity and delivery location.</p>
+        <h2 className="heading-2">Find what you need</h2>
+        <p className="text-small">Choose a category to see its products.</p>
       </div>
 
       <div>
-        <label htmlFor="quote-need" className="label">
-          What do you need?
+        <label htmlFor="hero-category" className="label">
+          Category
         </label>
-        <textarea
-          id="quote-need"
-          rows={3}
-          className="input resize-none"
-          placeholder="e.g. 10 kW solar system for a warehouse in Ruiru"
-          value={need}
-          onChange={(e) => setNeed(e.target.value)}
-        />
+        <select
+          id="hero-category"
+          className="input cursor-pointer"
+          defaultValue=""
+          disabled={loading || categories.length === 0}
+          onChange={(e) => {
+            if (e.target.value) router.push(`/categories/${e.target.value}`);
+          }}
+        >
+          <option value="" disabled>
+            {loading ? "Loading categories…" : categories.length ? "Select a category" : "No categories yet"}
+          </option>
+          {categories.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
       </div>
 
       {picks.length > 0 && (
         <div className="space-y-2">
-          <p className="text-small">Or start from a category</p>
+          <p className="text-small">Popular categories</p>
           <div className="flex flex-wrap gap-2">
             {picks.map((c) => (
-              <button
+              <Link
                 key={c.id}
-                type="button"
-                onClick={() => addPick(c.name)}
-                className="chip cursor-pointer transition-colors hover:border-secondary hover:bg-secondary-soft"
+                href={`/categories/${c.id}`}
+                className="chip transition-colors hover:border-secondary hover:bg-secondary-soft"
               >
                 {c.name}
-              </button>
+              </Link>
             ))}
           </div>
         </div>
       )}
 
-      <button type="submit" className="btn-primary w-full">
-        {contact.hasWhatsApp || contact.loading ? "Send on WhatsApp" : "Send an enquiry"}
-      </button>
-      <p className="text-small text-center">
-        {contact.hasWhatsApp || contact.loading
-          ? "Opens WhatsApp with your message ready to send."
-          : "Opens our contact page."}
-      </p>
-    </form>
+      <Link href="/products" className="btn-primary w-full">
+        Browse all products
+      </Link>
+    </div>
   );
 }
 
-function Hero({ categories, contact }: { categories: GuestCategory[]; contact: Contact }) {
+function Hero({
+  categories,
+  categoriesLoading,
+  contact,
+}: {
+  categories: GuestCategory[];
+  categoriesLoading: boolean;
+  contact: Contact;
+}) {
   return (
     <section className="section-dark relative overflow-hidden">
       <Image src="/hero.png" alt="" fill priority sizes="100vw" className="object-cover object-center" />
@@ -238,7 +233,7 @@ function Hero({ categories, contact }: { categories: GuestCategory[]; contact: C
           </div>
         </div>
 
-        <QuoteCard categories={categories} contact={contact} />
+        <CategoryPicker categories={categories} loading={categoriesLoading} />
       </div>
     </section>
   );
@@ -609,7 +604,7 @@ export default function Home() {
 
   return (
     <>
-      <Hero categories={categories.data ?? []} contact={contact} />
+      <Hero categories={categories.data ?? []} categoriesLoading={categories.loading} contact={contact} />
       <Capabilities />
       <Categories
         categories={categories.data ?? []}

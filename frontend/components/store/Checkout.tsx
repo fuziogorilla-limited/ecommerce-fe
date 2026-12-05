@@ -3,8 +3,10 @@
 // components/store/Checkout.tsx
 // Delivery details + order summary. Every price comes from the backend: picking a city makes
 // useCart re-fetch the cart with that city, which returns the delivery fee and the total.
+// Placing the order sends the customer to /orders/<id>, where they pay with M-Pesa (STK Push).
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { useCart, useCities, usePlaceOrder } from "@/hooks/useGuest";
 import { formatMoney } from "@/lib/site";
@@ -28,6 +30,7 @@ export default function Checkout() {
   const cities = useCities();
   const checkout = usePlaceOrder();
   const { fieldErrors, cartErrors, error, order } = checkout;
+  const router = useRouter();
 
   const set = (key: keyof FormState) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm((f) => ({ ...f, [key]: e.target.value }));
@@ -35,7 +38,7 @@ export default function Checkout() {
   async function submit(e: FormEvent) {
     e.preventDefault();
     try {
-      await checkout.place({
+      const placed = await checkout.place({
         first_name: form.first_name.trim(),
         last_name: form.last_name.trim(),
         email: form.email.trim(),
@@ -43,6 +46,8 @@ export default function Checkout() {
         town: form.town.trim(),
         city,
       });
+      // replace, not push: "Back" from the payment page shouldn't land on an empty checkout.
+      router.replace(`/orders/${placed.id}`);
     } catch {
       /* ApiError is exposed through fieldErrors / cartErrors / error below */
     }
@@ -52,6 +57,7 @@ export default function Checkout() {
   const generalError = error && error.status !== 400 ? error.message : null;
 
   /* ------------------------------ Placed ------------------------------ */
+  // Shown for a moment while the router moves to the payment page.
   if (order) {
     return (
       <section className="section">
@@ -59,12 +65,9 @@ export default function Checkout() {
           <div className="card space-y-4 p-6 sm:p-8">
             <p className="eyebrow">Order placed</p>
             <h1 className="heading-1">Thank you, {form.first_name || "friend"}.</h1>
-            <p className="text-body">
-              We&apos;ve received your order (ref <strong>#{order.id.slice(0, 8).toUpperCase()}</strong>) and will
-              contact you on {form.phone_number || "your phone"} to confirm delivery.
-            </p>
-            <Link href="/products" className="btn-primary">
-              Continue shopping
+            <p className="text-body">Taking you to M-Pesa payment…</p>
+            <Link href={`/orders/${order.id}`} className="btn-primary">
+              Continue to payment
             </Link>
           </div>
         </div>
@@ -138,10 +141,13 @@ export default function Checkout() {
                   <FieldError message={fieldErrors.email} />
                 </div>
                 <div>
-                  <label htmlFor="phone_number" className="label">Phone number</label>
+                  <label htmlFor="phone_number" className="label">M-Pesa phone number</label>
                   <input id="phone_number" type="tel" className="input" autoComplete="tel" required
                     value={form.phone_number} onChange={set("phone_number")} placeholder="0712 345 678" />
                   <FieldError message={fieldErrors.phone_number} />
+                  {!fieldErrors.phone_number && (
+                    <p className="mt-1 text-small">We&apos;ll send the payment prompt to this number.</p>
+                  )}
                 </div>
               </div>
 
@@ -171,7 +177,7 @@ export default function Checkout() {
                 className="btn-primary w-full"
                 disabled={checkout.pending || !city || !cart.canCheckout}
               >
-                {checkout.pending ? "Placing order…" : "Place order"}
+                {checkout.pending ? "Placing order…" : "Place order & pay"}
               </button>
               {!city && <p className="text-small">Choose a city to see the delivery fee and total.</p>}
             </form>
@@ -210,6 +216,8 @@ export default function Checkout() {
                   <span>{cart.total !== null ? formatMoney(cart.total) : "—"}</span>
                 </div>
               </div>
+
+              <p className="text-small">You&apos;ll pay with M-Pesa on the next step.</p>
 
               <Link href="/cart" className="btn-outline w-full">
                 Edit cart

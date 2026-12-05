@@ -15,7 +15,7 @@
  *    settings; every request here is sent with credentials: "include".
  *  - Money values are strings from the backend ("34500.00"). Never compute with them in the UI.
  */
-import { adminRoutes, authRoutes, guestRoutes, type ResourceRoutes } from "./routes";
+import { adminRoutes, authRoutes, guestRoutes, paymentRoutes, type ResourceRoutes } from "./routes";
 import type { ApiMessage, Paginated, UUID, WriteResponse } from "../types/common";
 import type {
   AddToCartInput,
@@ -31,8 +31,11 @@ import type {
   GuestProductDetail,
   GuestProductVariant,
   GuestStoreInfo,
+  InitiatePaymentInput,
+  InitiatePaymentResponse,
   InquiryInput,
   Order,
+  Payment,
   PlaceOrderInput,
   ProductListParams,
   ProductVariantListParams,
@@ -84,9 +87,14 @@ import type {
 // Config
 // ===========================================================================
 function getBaseUrl(): string {
-  const base = process.env.NEXT_PUBLIC_API_BASE_URL;
+  // Browser: same-origin /api proxy, so the guest session cookie is first-party.
+  // Server (server components): call Django directly.
+  const base =
+    typeof window === "undefined"
+      ? process.env.API_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL
+      : process.env.NEXT_PUBLIC_API_BASE_URL;
   if (!base) {
-    throw new Error("NEXT_PUBLIC_API_BASE_URL is not set. Add it to your .env.local file.");
+    throw new Error("NEXT_PUBLIC_API_BASE_URL is not set. Add it to your .env file.");
   }
   return base.replace(/\/+$/, "");
 }
@@ -441,6 +449,20 @@ export const guestApi = {
   inquiries: {
     submit: (input: InquiryInput, opts?: Opts) =>
       request<ApiMessage>("POST", guestRoutes.inquiry(), { body: input, ...opts }),
+  },
+
+  /** M-Pesa STK Push. Session-cookie bound like orders, so call from the browser only. */
+  payments: {
+    /**
+     * Sends the PIN prompt to the order's phone number.
+     * 409 ApiError: an attempt is already pending; its id is in `error.data.payment_id`.
+     * 400: order not pending / amount not a whole KES number / bad phone. 502: Safaricom unreachable.
+     */
+    initiate: (input: InitiatePaymentInput, opts?: Opts) =>
+      request<InitiatePaymentResponse>("POST", paymentRoutes.initiate(), { body: input, ...opts }),
+
+    /** Poll this until status leaves "pending". */
+    status: (paymentId: UUID, opts?: Opts) => request<Payment>("GET", paymentRoutes.status(paymentId), opts),
   },
 };
 

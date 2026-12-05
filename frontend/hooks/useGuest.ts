@@ -8,6 +8,7 @@
  *           useProducts, useProduct, useProductVariants
  * Cart      useCart            shared across the whole app (header badge + cart page + checkout)
  * Orders    usePlaceOrder, useOrders, useOrder
+ * Payments  useMpesaPayment    STK Push + status polling for one order
  * Contact   useSubmitInquiry
  *
  * Rules these hooks follow:
@@ -17,7 +18,7 @@
  *    For SEO pages (home, product detail) call guestApi.catalog.* in a server component with
  *    { init: { next: { revalidate: 60 } } } and use these hooks for interactive parts.
  */
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ApiError, guestApi } from "@/lib/api";
 import { isAbortError, toApiError, useMutation, useQuery } from "@/hooks/useApi";
 import { formatHours } from "@/lib/site";
@@ -29,6 +30,7 @@ import type {
   CategoryListParams,
   GuestStoreInfo,
   InquiryInput,
+  Payment,
   PlaceOrderInput,
   ProductListParams,
   ProductVariantListParams,
@@ -375,6 +377,187 @@ export const useOrders = () => useQuery((signal) => guestApi.orders.list({ signa
 
 export const useOrder = (id: UUID | undefined) =>
   useQuery((signal) => guestApi.orders.get(id as UUID, { signal }), ["order", id], { enabled: Boolean(id) });
+
+// ===========================================================================
+// Payments (M-Pesa STK Push)
+// ===========================================================================
+/**
+ *   idle        nothing sent yet (or the last attempt vanished)
+ *   initiating  POST payments/initiate/ in flight
+ *   waiting     PIN prompt is on the phone; polling payments/status/<id>/
+ *   successful  paid (the backend has set the order to "paid")
+ *   failed      cancelled, wrong PIN, insufficient funds, or initiation error; can retry
+ *   timeout     no answer from Safaricom yet; the customer can check again or retry
+ */
+export type PaymentPhase = "idle" | "initiating" | "waiting" | "successful" | "failed" | "timeout";
+
+const PAYMENT_POLL_MS = 3000;
+/** The STK prompt itself expires after about a minute; give the callback some slack. */
+const PAYMENT_TIMEOUT_MS = 90_000;
+
+// Remember the attempt per order so a page refresh resumes polling instead of losing it.
+const paymentKey = (orderId: UUID) => `mpesa_payment_${orderId}`;
+const savedPayment = {
+  get(orderId: UUID): UUID | null {
+    try {
+      return window.sessionStorage.getItem(paymentKey(orderId));
+    } catch {
+      return null;
+    }
+  },
+  set(orderId: UUID, paymentId: UUID) {
+    try {
+      window.sessionStorage.setItem(paymentKey(orderId), paymentId);
+    } catch {
+      /* storage unavailable */
+    }
+  },
+  clear(orderId: UUID) {
+    try {
+      window.sessionStorage.removeItem(paymentKey(orderId));
+    } catch {
+      /* ignore */
+    }
+  },
+};
+
+/** The 409 body carries the id of the attempt that is already pending. */
+function pendingPaymentId(data: unknown): UUID | null {
+  if (data && typeof data === "object") {
+    const id = (data as Record<string, unknown>).payment_id;
+    if (typeof id === "string" && id) return id;
+  }
+  return null;
+}
+
+/**
+ * const pay = useMpesaPayment(order.id, { onSuccess: () => orderQuery.refetch() });
+ * <button onClick={pay.start} disabled={!pay.canStart}>Pay with M-Pesa</button>
+ *
+ * The PIN prompt goes to the phone number saved on the order (the backend decides; the UI can't
+ * change it). Safaricom answers the backend through the callback; this hook just polls for it.
+ */
+export function useMpesaPayment(orderId: UUID | undefined, options: { onSuccess?: (payment: Payment) => void } = {}) {
+  const [phase, setPhase] = useState<PaymentPhase>("idle");
+  const [paymentId, setPaymentId] = useState<UUID | null>(null);
+  const [payment, setPayment] = useState<Payment | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const onSuccess = useRef(options.onSuccess);
+  onSuccess.current = options.onSuccess;
+
+  // Resume an attempt that was in progress before a refresh.
+  useEffect(() => {
+    if (!orderId) return;
+    const saved = savedPayment.get(orderId);
+    if (saved) {
+      setPaymentId(saved);
+      setPhase("waiting");
+    }
+  }, [orderId]);
+
+  // Poll while waiting. Re-entering "waiting" (checkAgain) restarts the timeout window.
+  useEffect(() => {
+    if (phase !== "waiting" || !paymentId || !orderId) return;
+
+    const controller = new AbortController();
+    const startedAt = Date.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const tick = async () => {
+      try {
+        const p = await guestApi.payments.status(paymentId, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        setPayment(p);
+
+        if (p.status === "successful") {
+          savedPayment.clear(orderId);
+          setError(null);
+          setPhase("successful");
+          onSuccess.current?.(p);
+          return;
+        }
+        if (p.status === "failed") {
+          savedPayment.clear(orderId);
+          setError(p.result_description || "The payment was not completed.");
+          setPhase("failed");
+          return;
+        }
+      } catch (e) {
+        if (controller.signal.aborted || isAbortError(e)) return;
+        const err = toApiError(e);
+        // Unknown id (other session, stale storage): start over. Anything else is transient; keep polling.
+        if (err.isNotFound || err.isUnauthorized) {
+          savedPayment.clear(orderId);
+          setPaymentId(null);
+          setPayment(null);
+          setPhase("idle");
+          return;
+        }
+      }
+
+      if (Date.now() - startedAt >= PAYMENT_TIMEOUT_MS) {
+        setPhase("timeout");
+        return;
+      }
+      timer = setTimeout(tick, PAYMENT_POLL_MS);
+    };
+
+    void tick();
+
+    return () => {
+      controller.abort();
+      if (timer) clearTimeout(timer);
+    };
+  }, [phase, paymentId, orderId]);
+
+  /** Sends the STK Push. If one is already pending for this order, it picks that one up instead. */
+  const start = useCallback(async () => {
+    if (!orderId) return;
+    setPhase("initiating");
+    setError(null);
+    setPayment(null);
+    try {
+      const res = await guestApi.payments.initiate({ order_id: orderId });
+      savedPayment.set(orderId, res.payment_id);
+      setPaymentId(res.payment_id);
+      setPhase("waiting");
+    } catch (e) {
+      const err = toApiError(e);
+      const existing = err.isConflict ? pendingPaymentId(err.data) : null;
+      if (existing) {
+        savedPayment.set(orderId, existing);
+        setPaymentId(existing);
+        setPhase("waiting");
+        return;
+      }
+      setError(
+        err.status === 502
+          ? "We couldn't reach M-Pesa. Please try again in a moment."
+          : err.message || "Couldn't start the payment."
+      );
+      setPhase("failed");
+    }
+  }, [orderId]);
+
+  /** After a timeout: keep polling the same attempt for another window. */
+  const checkAgain = useCallback(() => {
+    if (paymentId) setPhase("waiting");
+  }, [paymentId]);
+
+  return {
+    phase,
+    payment,
+    error,
+    start,
+    checkAgain,
+    /** A PIN prompt is out or being sent. */
+    busy: phase === "initiating" || phase === "waiting",
+    /** Show the "Pay" / "Try again" button. */
+    canStart: phase === "idle" || phase === "failed" || phase === "timeout",
+    paid: phase === "successful",
+  };
+}
 
 // ===========================================================================
 // Contact form
