@@ -1,6 +1,12 @@
 import type { NextConfig } from "next";
 
-const API_URL = process.env.NEXT_PUBLIC_API_BASE_URL
+// Server-only: the real Django origin. Never use NEXT_PUBLIC_API_BASE_URL here,
+// that one is just "/api" for the browser and would make the rewrite loop to itself.
+const DJANGO_ORIGIN = (process.env.API_URL ?? "").replace(/\/+$/, "");
+
+if (!DJANGO_ORIGIN) {
+  throw new Error("API_URL is not set. Add API_URL=https://your-django-host to frontend/.env");
+}
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
@@ -23,9 +29,17 @@ const nextConfig: NextConfig = {
   // so the guest session cookie (cart, orders, payments) is first-party.
   async rewrites() {
     return [
-      { source: "/api/:path*/", destination: `${API_URL}/:path*/` },
-      { source: "/api/:path*", destination: `${API_URL}/:path*` },
+      { source: "/api/:path*/", destination: `${DJANGO_ORIGIN}/:path*/` },
+      { source: "/api/:path*", destination: `${DJANGO_ORIGIN}/:path*` },
     ];
+  },
+
+  // Product/category images come back as absolute Django URLs. Allow them in next/image.
+  images: {
+    remotePatterns: [
+      { protocol: "https", hostname: "ecommerce-be-59hp.onrender.com" },
+      { protocol: "https", hostname: "api.fuziogorilla.co.ke" },
+    ],
   },
 };
 
